@@ -55,6 +55,7 @@ class Config:
     ENABLE_BB_CHECK = os.getenv("ENABLE_BB_CHECK", os.getenv("ENABLE_BB", "True")).strip().lower() == "true"
     ENABLE_CS_CHECK = os.getenv("ENABLE_CS_CHECK", "True").strip().lower() == "true"
     ENABLE_SIS_CHECK = os.getenv("ENABLE_SIS_CHECK", "False").strip().lower() == "true"
+    ENABLE_FULLSCREEN_CHECK = os.getenv("ENABLE_FULLSCREEN_CHECK", "True").strip().lower() == "true"
 
     # 7. Background Polling Notification Interval (in minutes, min 10m)
     try:

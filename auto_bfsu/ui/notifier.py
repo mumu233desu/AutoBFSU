@@ -8,16 +8,23 @@ from .theme import (
 from .core import gui_queue, get_root_coordinator, run_on_main_thread
 
 class NotificationPopup(ctk.CTkToplevel):
-    def __init__(self, master, title: str, publisher: str, date_str: str, url: str, summary: str = "", category: str = "", relevance: int = -1, relevance_summary: str = "", source: str = "数字北外", notice_id: str = None):
+    def __init__(self, master, title: str, publisher: str, date_str: str, url: str, summary: str = "", category: str = "", relevance: int = -1, relevance_summary: str = "", source: str = "数字北外", notice_id: str = None, in_background: bool = False):
         super().__init__(master)
         self.notice_id = notice_id
+        self.in_background = in_background
 
         # Window settings
         self.title(f"{source}通知")
         self.geometry("500x390")
         self.resizable(False, False)
         self.overrideredirect(True)  # Remove title bar for a modern look
-        self.attributes("-topmost", True)  # Always on top
+        
+        # When in background mode (e.g. game is running), don't set topmost
+        if self.in_background:
+            self.attributes("-topmost", False)
+            print("[Notifier] Fullscreen app active: popping notification in background (non-topmost).")
+        else:
+            self.attributes("-topmost", True)  # Always on top
         
         # Configure window background to exactly match frame, eliminating the gray border gap!
         self.configure(fg_color=COLOR_BG)
@@ -64,6 +71,33 @@ class NotificationPopup(ctk.CTkToplevel):
         
         print(f"[Notifier] scale={scaling} screen={sw}x{sh} logical=+{x_logical}+{y_logical} physical=+{x_phys}+{y_phys}")
         self.wm_geometry(f"+{x_phys}+{y_phys}")
+
+        # If in background mode on Windows, prevent focus stealing and lower window
+        import sys
+        if self.in_background and sys.platform.startswith("win"):
+            try:
+                import ctypes
+                user32 = ctypes.windll.user32
+                frame_id = self.wm_frame()
+                try:
+                    hwnd = int(frame_id, 16) if frame_id.startswith(("0x", "0X")) else int(frame_id)
+                except Exception:
+                    hwnd = user32.GetParent(self.winfo_id()) or self.winfo_id()
+                # WS_EX_NOACTIVATE = 0x08000000 ensures showing does not steal focus from game
+                GWL_EXSTYLE = -20
+                WS_EX_NOACTIVATE = 0x08000000
+                ex_style = user32.GetWindowLongW(hwnd, GWL_EXSTYLE)
+                user32.SetWindowLongW(hwnd, GWL_EXSTYLE, ex_style | WS_EX_NOACTIVATE)
+
+                # Lower window in Z-order without activating
+                HWND_BOTTOM = 1
+                SWP_NOSIZE = 0x0001
+                SWP_NOMOVE = 0x0002
+                SWP_NOACTIVATE = 0x0010
+                user32.SetWindowPos(hwnd, HWND_BOTTOM, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE)
+                self.lower()
+            except Exception as e:
+                print(f"[Notifier] Error configuring background popup window: {e}")
 
         # Setup mouse hover events for premium opacity transition
         self.bind("<Enter>", self._on_hover)
@@ -297,4 +331,17 @@ def show_notification(title: str, publisher: str, date_str: str, url: str, summa
 
 def _spawn_notification_main(title, publisher, date_str, url, summary, category, relevance, relevance_summary, source="数字北外", master=None, notice_id=None):
     parent = master if master is not None else get_root_coordinator()
-    NotificationPopup(parent, title, publisher, date_str, url, summary, category, relevance, relevance_summary, source, notice_id)
+    
+    # Check if full-screen application detection is enabled
+    in_background = False
+    from ..config import Config
+    if getattr(Config, 'ENABLE_FULLSCREEN_CHECK', True):
+        from ..utils.fullscreen import is_fullscreen_active
+        try:
+            if is_fullscreen_active():
+                in_background = True
+                print("[Notifier] Detected full-screen app/game. Notification will pop in background.")
+        except Exception as e:
+            print(f"[Notifier] Error during fullscreen detection: {e}")
+
+    NotificationPopup(parent, title, publisher, date_str, url, summary, category, relevance, relevance_summary, source, notice_id, in_background=in_background)

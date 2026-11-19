@@ -176,6 +176,18 @@ class SettingsWindow(ctk.CTkToplevel):
         self.chk_sis.grid(row=1, column=1, sticky="w")
         if getattr(Config, 'ENABLE_SIS_CHECK', True):
             self.chk_sis.select()
+
+        # Fullscreen Game / App Do Not Disturb Toggle
+        self.chk_fullscreen = ctk.CTkCheckBox(
+            self.tab_scheduler,
+            text="检测全屏程序/游戏 (全屏时通知置于后台，避免遮挡打扰)",
+            font=get_font(size=13, weight="bold"),
+            fg_color=COLOR_ACCENT,
+            hover_color=COLOR_ACCENT_HOVER
+        )
+        self.chk_fullscreen.pack(anchor="w", padx=20, pady=(5, 10))
+        if getattr(Config, 'ENABLE_FULLSCREEN_CHECK', True):
+            self.chk_fullscreen.select()
             
         # Background Polling Interval
         ctk.CTkLabel(self.tab_scheduler, text="通知公告轮询检测间隔 (分钟，不得少于 10 分钟):", font=get_font(size=13, weight="bold")).pack(anchor="w", padx=20, pady=(10, 2))
@@ -250,6 +262,7 @@ class SettingsWindow(ctk.CTkToplevel):
         enable_bb = self.chk_bb.get() == 1
         enable_cs = self.chk_cs.get() == 1
         enable_sis = self.chk_sis.get() == 1
+        enable_fullscreen = self.chk_fullscreen.get() == 1
         
         sis_times = self.ent_sis_times.get().strip()
         interval_val = self.ent_interval.get().strip()
@@ -319,6 +332,7 @@ class SettingsWindow(ctk.CTkToplevel):
             f"ENABLE_PORTAL_CHECK={'True' if enable_portal else 'False'}",
             f"ENABLE_BB_CHECK={'True' if enable_bb else 'False'}",
             f"ENABLE_CS_CHECK={'True' if enable_cs else 'False'}",
+            f"ENABLE_FULLSCREEN_CHECK={'True' if enable_fullscreen else 'False'}",
             ""
         ]
         
@@ -369,6 +383,7 @@ class SettingsWindow(ctk.CTkToplevel):
             Config.ENABLE_BB_CHECK = enable_bb
             Config.ENABLE_CS_CHECK = enable_cs
             Config.ENABLE_SIS_CHECK = enable_sis if getattr(Config, 'DEVELOPER_MODE', False) else False
+            Config.ENABLE_FULLSCREEN_CHECK = enable_fullscreen
             
             Config.NOTIFICATION_INTERVAL = interval_int
             Config.SIS_CHECK_INTERVAL = sis_interval_int
