@@ -1,5 +1,6 @@
 import os
 import sys
+import threading
 import customtkinter as ctk
 from ..config import Config
 from ..auth.crypto import encrypt_password, decrypt_password
@@ -243,6 +244,36 @@ class SettingsWindow(ctk.CTkToplevel):
         self.ent_llm_model = ctk.CTkEntry(self.tab_ai, width=380, fg_color=COLOR_BG, border_color=COLOR_BORDER, text_color=COLOR_TEXT_LIGHT)
         self.ent_llm_model.pack(anchor="w", padx=20, pady=(0, 10))
         self.ent_llm_model.insert(0, Config.LLM_MODEL)
+
+        # LLM Connectivity Test Action Frame
+        self.test_llm_frame = ctk.CTkFrame(self.tab_ai, fg_color="transparent")
+        self.test_llm_frame.pack(anchor="w", padx=20, pady=(4, 10), fill="x")
+
+        self.btn_test_llm = ctk.CTkButton(
+            self.test_llm_frame,
+            text="⚡ 测试 API 连通性",
+            width=150,
+            height=32,
+            font=get_font(size=12, weight="bold"),
+            fg_color=COLOR_CARD,
+            hover_color=COLOR_BORDER,
+            border_width=1,
+            border_color=COLOR_BORDER,
+            text_color=COLOR_TEXT_LIGHT,
+            command=self._on_test_llm
+        )
+        self.btn_test_llm.pack(side="left")
+
+        self.lbl_test_result = ctk.CTkLabel(
+            self.test_llm_frame,
+            text="",
+            font=get_font(size=12),
+            text_color=COLOR_TEXT_SECONDARY,
+            anchor="w",
+            wraplength=480,
+            justify="left"
+        )
+        self.lbl_test_result.pack(side="left", padx=(12, 0), fill="x", expand=True)
         
         # Notification Relevance Keywords
         ctk.CTkLabel(self.tab_ai, text="个人高关注相关度过滤关键字 (英文逗号分隔):", font=get_font(size=13, weight="bold")).pack(anchor="w", padx=20, pady=(5, 2))
@@ -251,7 +282,49 @@ class SettingsWindow(ctk.CTkToplevel):
         self.ent_keywords.insert(0, Config.KEYWORDS_RAW)
         
         # (Bottom bar moved to top for fixed layout)
-        
+
+    def _on_test_llm(self):
+        """Execute non-blocking LLM connectivity test using the currently input parameters."""
+        api_key = self.ent_llm_key.get().strip()
+        base_url = self.ent_llm_base.get().strip()
+        model = self.ent_llm_model.get().strip()
+
+        if not api_key:
+            self.lbl_test_result.configure(text="⚠️ 请先输入 LLM API Key！", text_color="#FF9F0A")
+            return
+        if not base_url:
+            self.lbl_test_result.configure(text="⚠️ 请先输入 API 请求端点 (Base URL)！", text_color="#FF9F0A")
+            return
+        if not model:
+            self.lbl_test_result.configure(text="⚠️ 请先输入模型名称 (Model)！", text_color="#FF9F0A")
+            return
+
+        self.btn_test_llm.configure(state="disabled", text="⏳ 正在连接测试...")
+        self.lbl_test_result.configure(text="正在向端点发起测试请求，请稍候...", text_color=COLOR_TEXT_SECONDARY)
+
+        def _worker():
+            from ..llm.summarizer import test_llm_connection
+            ok, msg = test_llm_connection(api_key, base_url, model)
+
+            def _update_ui():
+                try:
+                    if not self.winfo_exists():
+                        return
+                    self.btn_test_llm.configure(state="normal", text="⚡ 测试 API 连通性")
+                    if ok:
+                        self.lbl_test_result.configure(text=f"✅ {msg}", text_color="#34C759")
+                    else:
+                        self.lbl_test_result.configure(text=f"❌ {msg}", text_color="#FF453A")
+                except Exception:
+                    pass
+
+            try:
+                self.after(0, _update_ui)
+            except Exception:
+                pass
+
+        threading.Thread(target=_worker, daemon=True).start()
+
     def _save_settings(self):
         # 1. Fetch input values
         username = self.ent_user.get().strip()

@@ -158,3 +158,101 @@ def re_clean_json(text: str) -> str:
     if text.endswith("```"):
         text = text[:-3]
     return text.strip()
+
+
+def test_llm_connection(api_key: str, base_url: str, model: str) -> tuple[bool, str]:
+    """
+    Tests connectivity to the LLM API using the provided credentials.
+    Sends a simple math problem (1+1=?) requesting a structured JSON response.
+    Returns (success: bool, detail_message: str).
+    """
+    import time
+
+    api_key = (api_key or "").strip()
+    base_url = (base_url or "").strip()
+    model = (model or "").strip()
+
+    if not api_key or any(p in api_key.upper() for p in ["YOUR_", "PLACEHOLDER"]):
+        return False, "API Key 未填写或使用了占位符！"
+    if not base_url:
+        return False, "Base URL 不能为空！"
+    if not model:
+        return False, "模型名称 (Model) 不能为空！"
+
+    # Normalize endpoint URL
+    clean_base = base_url.rstrip("/")
+    if not clean_base.endswith("/chat/completions"):
+        url = f"{clean_base}/chat/completions"
+    else:
+        url = clean_base
+
+    headers = {
+        "Authorization": f"Bearer {api_key}",
+        "Content-Type": "application/json"
+    }
+
+    prompt = '请计算 1 + 1 等于几。严格以 JSON 格式输出，不要包含任何 markdown 或额外文字：{"result": 2}'
+    payload = {
+        "model": model,
+        "messages": [
+            {"role": "system", "content": "You are a helpful assistant that strictly outputs JSON."},
+            {"role": "user", "content": prompt}
+        ],
+        "temperature": 0.1
+    }
+
+    start_time = time.time()
+    try:
+        resp = requests.post(url, json=payload, headers=headers, timeout=12)
+        latency_ms = int((time.time() - start_time) * 1000)
+
+        if resp.status_code != 200:
+            error_msg = f"HTTP {resp.status_code}"
+            hint = ""
+            try:
+                err_data = resp.json()
+                if isinstance(err_data, dict) and "error" in err_data:
+                    err_obj = err_data["error"]
+                    if isinstance(err_obj, dict):
+                        error_msg += f": {err_obj.get('message', str(err_obj))}"
+                    else:
+                        error_msg += f": {err_obj}"
+            except Exception:
+                error_msg += f": {resp.text[:100]}"
+            
+            if resp.status_code == 404 and "openrouter.ai" in url and "/api/v1" not in url:
+                hint = " (提示: OpenRouter 的 Base URL 应包含 /api/v1，例如 https://openrouter.ai/api/v1)"
+            elif resp.status_code == 401:
+                hint = " (提示: 请检查 API Key 是否有效或过期)"
+
+            return False, f"请求失败 [{error_msg}]{hint} (耗时 {latency_ms}ms)"
+
+        res_json = resp.json()
+        if "choices" not in res_json or not res_json["choices"]:
+            return False, f"API 返回成功但缺少 choices 数据节点 (耗时 {latency_ms}ms)"
+
+        content = res_json["choices"][0]["message"]["content"].strip()
+        cleaned = re_clean_json(content)
+
+        # Validate answer
+        parsed_answer = None
+        try:
+            parsed = json.loads(cleaned)
+            if isinstance(parsed, dict):
+                parsed_answer = parsed.get("result", parsed.get("answer", parsed.get("relevance_score", None)))
+        except Exception:
+            pass
+
+        if parsed_answer is not None and str(parsed_answer).strip() == "2":
+            return True, f"测试成功！模型响应正常，JSON解析及计算均正确 (1+1=2) (耗时 {latency_ms}ms)"
+        elif "2" in content:
+            return True, f"测试成功！模型连接正常 (文本回复: {content[:30]}) (耗时 {latency_ms}ms)"
+        else:
+            return True, f"连接成功，但回复未按预期返回 2 (回复: {content[:30]}) (耗时 {latency_ms}ms)"
+
+    except requests.exceptions.Timeout:
+        return False, "请求超时 (超过 12 秒无响应，请检查端点连通性或代理配置)"
+    except requests.exceptions.ConnectionError:
+        return False, "网络连接失败 (无法连接至目标端点，请检查 Base URL 是否正确或网络是否可达)"
+    except Exception as e:
+        return False, f"发生异常: {e}"
