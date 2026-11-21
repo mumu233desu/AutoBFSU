@@ -74,6 +74,11 @@ class Config:
     except Exception:
         SIS_CHECK_INTERVAL = 5
 
+    # 9. Application Metadata & Software Update Settings
+    APP_VERSION = "1.0.0"
+    GITHUB_REPO = "mumu233desu/AutoBFSU"
+    UPDATE_CHECK_INTERVAL = os.getenv("UPDATE_CHECK_INTERVAL", "weekly").strip().lower()
+
 
     @classmethod
     def validate(cls):

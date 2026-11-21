@@ -69,6 +69,42 @@ def setup_tray(daemon, root_window):
         from .settings import show_settings_window
         show_settings_window()
 
+    def on_check_update(icon, item):
+        print("[Tray] User clicked '检查软件更新'")
+        def _bg():
+            import datetime
+            from ..config import Config
+            from ..utils.updater import check_github_update
+            from .notifier import show_notification
+            res = check_github_update(force=True)
+            ok = res.get("ok", False)
+            if ok and res.get("has_update"):
+                tag = res.get("tag_name") or res.get("latest_version", "最新版本")
+                url = res.get("html_url") or f"https://github.com/{getattr(Config, 'GITHUB_REPO', 'mumu233desu/AutoBFSU')}/releases"
+                body = res.get("body", "")
+                show_notification(
+                    title=f"🎉 发现新版本 {tag}",
+                    publisher="GitHub 发布中心",
+                    date_str=datetime.datetime.now().strftime("%Y-%m-%d %H:%M"),
+                    url=url,
+                    summary=f"AutoBFSU 有新版本可用！\n{body[:120]}...",
+                    category="版本更新",
+                    relevance=90,
+                    relevance_summary="系统检测到软件发布了新版本，点击可前往下载更新。",
+                    source="软件更新",
+                    notice_id=f"update_{tag}"
+                )
+            else:
+                msg = res.get("message", "当前已是最新版本") if ok else f"检查更新失败：{res.get('message', '网络异常')}"
+                if sys.platform.startswith("win"):
+                    import ctypes
+                    ctypes.windll.user32.MessageBoxW(0, f"{msg}\n当前版本：v{getattr(Config, 'APP_VERSION', '1.0.0')}", "软件更新检查", 0x40)
+                else:
+                    from tkinter import messagebox
+                    root_window.after(0, lambda: messagebox.showinfo("软件更新检查", f"{msg}\n当前版本：v{getattr(Config, 'APP_VERSION', '1.0.0')}"))
+
+        threading.Thread(target=_bg, daemon=True).start()
+
     def on_autostart(icon, item):
         from ..utils.autostart import is_autostart_enabled, set_autostart
         new_state = not is_autostart_enabled()
@@ -138,6 +174,7 @@ def setup_tray(daemon, root_window):
         item("打开历史通知", on_history),
         item("立即检查通知", on_check),
         item("助手参数设置", on_settings),
+        item("检查软件更新", on_check_update),
         item("开机自启动", on_autostart, checked=lambda item: is_autostart_enabled(), visible=lambda item: sys.platform.startswith('win')),
         item("关闭开发者模式", on_disable_dev, visible=lambda item: getattr(Config, 'DEVELOPER_MODE', False))
     ]

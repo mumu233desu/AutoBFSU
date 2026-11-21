@@ -113,6 +113,7 @@ class SettingsWindow(ctk.CTkToplevel):
         self.tab_auth = self.tabview.add("   🔐 账号凭证   ")
         self.tab_scheduler = self.tabview.add("   ⏱️ 运行参数   ")
         self.tab_ai = self.tabview.add("   🤖 AI 总结   ")
+        self.tab_about = self.tabview.add("   ℹ️ 关于与更新   ")
         
         # ------------------ TAB 1: 🔐 账号凭证 ------------------
         import sys
@@ -280,8 +281,191 @@ class SettingsWindow(ctk.CTkToplevel):
         self.ent_keywords = ctk.CTkEntry(self.tab_ai, width=380, fg_color=COLOR_BG, border_color=COLOR_BORDER, text_color=COLOR_TEXT_LIGHT)
         self.ent_keywords.pack(anchor="w", padx=20, pady=(0, 15))
         self.ent_keywords.insert(0, Config.KEYWORDS_RAW)
+
+        # ------------------ TAB 4: ℹ️ 关于与更新 ------------------
+        # 1. App Info Header Card
+        info_card = ctk.CTkFrame(self.tab_about, fg_color=COLOR_BG, border_width=1, border_color=COLOR_BORDER, corner_radius=10)
+        info_card.pack(fill="x", padx=20, pady=(15, 12))
+
+        ctk.CTkLabel(
+            info_card,
+            text="🎓 北外智能助手 (AutoBFSU)",
+            font=get_font(size=16, weight="bold"),
+            text_color=COLOR_TEXT_PRIMARY
+        ).pack(anchor="w", padx=16, pady=(12, 2))
+
+        version_str = f"当前版本: v{getattr(Config, 'APP_VERSION', '1.0.0')}"
+        ctk.CTkLabel(
+            info_card,
+            text=f"{version_str}   •   开源轻量校园教务与通知伴侣",
+            font=get_font(size=12),
+            text_color=COLOR_TEXT_SECONDARY
+        ).pack(anchor="w", padx=16, pady=(0, 10))
+
+        link_frame = ctk.CTkFrame(info_card, fg_color="transparent")
+        link_frame.pack(fill="x", padx=16, pady=(0, 12))
+
+        ctk.CTkLabel(
+            link_frame,
+            text=f"GitHub 仓库: https://github.com/{getattr(Config, 'GITHUB_REPO', 'mumu233desu/AutoBFSU')}",
+            font=get_font(size=12),
+            text_color=COLOR_TEXT_SECONDARY
+        ).pack(side="left")
+
+        import webbrowser
+        btn_open_repo = ctk.CTkButton(
+            link_frame,
+            text="🌐 访问项目主页",
+            width=110,
+            height=26,
+            font=get_font(size=11, weight="bold"),
+            fg_color=COLOR_CARD,
+            hover_color=COLOR_BORDER,
+            border_width=1,
+            border_color=COLOR_BORDER,
+            text_color=COLOR_TEXT_LIGHT,
+            command=lambda: webbrowser.open(f"https://github.com/{getattr(Config, 'GITHUB_REPO', 'mumu233desu/AutoBFSU')}")
+        )
+        btn_open_repo.pack(side="right")
+
+        # 2. Update Check Settings
+        ctk.CTkLabel(
+            self.tab_about,
+            text="软件自动检查更新周期:",
+            font=get_font(size=13, weight="bold")
+        ).pack(anchor="w", padx=20, pady=(8, 2))
+
+        interval_map = {
+            "weekly": "每周一次 (推荐)",
+            "daily": "每天一次",
+            "startup": "每次启动时",
+            "never": "从不"
+        }
+        current_interval_mode = getattr(Config, 'UPDATE_CHECK_INTERVAL', 'weekly')
+        initial_option = interval_map.get(current_interval_mode, "每周一次 (推荐)")
+
+        self.opt_update_interval = ctk.CTkOptionMenu(
+            self.tab_about,
+            values=["每周一次 (推荐)", "每天一次", "每次启动时", "从不"],
+            width=220,
+            fg_color=COLOR_BG,
+            button_color=COLOR_CARD,
+            button_hover_color=COLOR_BORDER,
+            dropdown_fg_color=COLOR_CARD,
+            dropdown_hover_color=COLOR_BORDER,
+            font=get_font(size=12)
+        )
+        self.opt_update_interval.pack(anchor="w", padx=20, pady=(0, 15))
+        self.opt_update_interval.set(initial_option)
+
+        # 3. Manual Check Action Frame
+        ctk.CTkLabel(
+            self.tab_about,
+            text="手动检查与版本状态:",
+            font=get_font(size=13, weight="bold")
+        ).pack(anchor="w", padx=20, pady=(5, 4))
+
+        update_action_frame = ctk.CTkFrame(self.tab_about, fg_color="transparent")
+        update_action_frame.pack(fill="x", padx=20, pady=(0, 10))
+
+        self.btn_check_update = ctk.CTkButton(
+            update_action_frame,
+            text="🔄 立即检查更新",
+            width=140,
+            height=34,
+            font=get_font(size=12, weight="bold"),
+            fg_color=COLOR_ACCENT,
+            hover_color=COLOR_ACCENT_HOVER,
+            text_color="#FFFFFF",
+            command=self._on_check_update
+        )
+        self.btn_check_update.pack(side="left")
+
+        self.btn_download_update = ctk.CTkButton(
+            update_action_frame,
+            text="🌐 前往下载新版本",
+            width=140,
+            height=34,
+            font=get_font(size=12, weight="bold"),
+            fg_color="#34C759",
+            hover_color="#28CD41",
+            text_color="#FFFFFF",
+            command=self._on_open_release_url
+        )
+        # Hidden initially until an update is found
+
+        self.lbl_update_status = ctk.CTkLabel(
+            self.tab_about,
+            text="点击「立即检查更新」可向 GitHub Releases 发起版本查询。",
+            font=get_font(size=12),
+            text_color=COLOR_TEXT_SECONDARY,
+            justify="left",
+            wraplength=480,
+            anchor="w"
+        )
+        self.lbl_update_status.pack(anchor="w", padx=20, pady=(5, 10))
+
+        self.latest_release_url = f"https://github.com/{getattr(Config, 'GITHUB_REPO', 'mumu233desu/AutoBFSU')}/releases"
         
         # (Bottom bar moved to top for fixed layout)
+
+    def _on_check_update(self):
+        """Execute non-blocking software update check."""
+        self.btn_check_update.configure(state="disabled", text="⏳ 正在检查...")
+        self.lbl_update_status.configure(
+            text="正在向 GitHub 查询最新发布版本，请稍候...",
+            text_color=COLOR_TEXT_SECONDARY
+        )
+        self.btn_download_update.pack_forget()
+
+        def _worker():
+            from ..utils.updater import check_github_update
+            res = check_github_update(force=True)
+            ok = res.get("ok", False)
+
+            def _update_ui():
+                try:
+                    if not self.winfo_exists():
+                        return
+                    self.btn_check_update.configure(state="normal", text="🔄 立即检查更新")
+                    if ok:
+                        if res.get("has_update"):
+                            tag = res.get("tag_name") or res.get("latest_version")
+                            self.latest_release_url = res.get("html_url") or f"https://github.com/{getattr(Config, 'GITHUB_REPO', 'mumu233desu/AutoBFSU')}/releases"
+                            body = res.get("body", "").strip()
+                            body_preview = f"\n更新日志：{body[:120]}..." if body else ""
+                            self.lbl_update_status.configure(
+                                text=f"✨ 发现新版本：{tag} (当前版本：v{getattr(Config, 'APP_VERSION', '1.0.0')}){body_preview}",
+                                text_color="#34C759"
+                            )
+                            self.btn_download_update.pack(side="left", padx=(10, 0))
+                        else:
+                            msg = res.get("message", "当前已是最新版本")
+                            self.lbl_update_status.configure(
+                                text=f"✅ {msg} (当前版本：v{getattr(Config, 'APP_VERSION', '1.0.0')})",
+                                text_color="#34C759"
+                            )
+                    else:
+                        msg = res.get("message", "检查更新失败")
+                        self.lbl_update_status.configure(
+                            text=f"❌ {msg}",
+                            text_color="#FF453A"
+                        )
+                except Exception:
+                    pass
+
+            try:
+                self.after(0, _update_ui)
+            except Exception:
+                pass
+
+        threading.Thread(target=_worker, daemon=True).start()
+
+    def _on_open_release_url(self):
+        """Open the latest release URL or releases page in default browser."""
+        import webbrowser
+        url = getattr(self, "latest_release_url", f"https://github.com/{getattr(Config, 'GITHUB_REPO', 'mumu233desu/AutoBFSU')}/releases")
+        webbrowser.open(url)
 
     def _on_test_llm(self):
         """Execute non-blocking LLM connectivity test using the currently input parameters."""
@@ -336,6 +520,14 @@ class SettingsWindow(ctk.CTkToplevel):
         enable_cs = self.chk_cs.get() == 1
         enable_sis = self.chk_sis.get() == 1
         enable_fullscreen = self.chk_fullscreen.get() == 1
+        
+        interval_reverse_map = {
+            "每周一次 (推荐)": "weekly",
+            "每天一次": "daily",
+            "每次启动时": "startup",
+            "从不": "never"
+        }
+        update_interval_val = interval_reverse_map.get(self.opt_update_interval.get(), "weekly")
         
         sis_times = self.ent_sis_times.get().strip()
         interval_val = self.ent_interval.get().strip()
@@ -405,7 +597,12 @@ class SettingsWindow(ctk.CTkToplevel):
             f"ENABLE_PORTAL_CHECK={'True' if enable_portal else 'False'}",
             f"ENABLE_BB_CHECK={'True' if enable_bb else 'False'}",
             f"ENABLE_CS_CHECK={'True' if enable_cs else 'False'}",
+            "",
+            "# 5. 全屏程序/游戏免打扰开关",
             f"ENABLE_FULLSCREEN_CHECK={'True' if enable_fullscreen else 'False'}",
+            "",
+            "# 6. 软件自动检查更新周期 (weekly / daily / startup / never)",
+            f"UPDATE_CHECK_INTERVAL={update_interval_val}",
             ""
         ]
         
@@ -457,6 +654,7 @@ class SettingsWindow(ctk.CTkToplevel):
             Config.ENABLE_CS_CHECK = enable_cs
             Config.ENABLE_SIS_CHECK = enable_sis if getattr(Config, 'DEVELOPER_MODE', False) else False
             Config.ENABLE_FULLSCREEN_CHECK = enable_fullscreen
+            Config.UPDATE_CHECK_INTERVAL = update_interval_val
             
             Config.NOTIFICATION_INTERVAL = interval_int
             Config.SIS_CHECK_INTERVAL = sis_interval_int

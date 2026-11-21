@@ -323,6 +323,39 @@ class BFSUAutomationDaemon:
             print(f"[Daemon - SIS] Skipping SIS check (not in any scheduled class slots: {Config.SIS_SIGNIN_TIMES_RAW}, or already checked today).")
         return True
 
+    def check_software_updates(self, force: bool = False):
+        """
+        Checks for software updates via GitHub Releases in a non-blocking background thread.
+        """
+        def _task():
+            from ..utils.updater import should_check_update, check_github_update
+            if not force and not should_check_update():
+                return
+
+            print("[Daemon - Update] Checking for software updates on GitHub Releases...")
+            res = check_github_update()
+            if res.get("has_update"):
+                latest_ver = res.get("latest_version")
+                rel_notes = res.get("release_notes", "")
+                preview = (rel_notes[:100] + "...") if len(rel_notes) > 100 else (rel_notes or "有新版本可用。")
+                print(f"[Daemon - Update] Found new AutoBFSU release: {latest_ver}")
+                show_notification(
+                    title=f"🎉 发现 AutoBFSU 新版本: {latest_ver}",
+                    publisher="软件更新",
+                    date_str=datetime.datetime.now().strftime("%Y-%m-%d"),
+                    url=res.get("html_url", ""),
+                    summary=f"最新版本: {latest_ver}\n更新简述: {preview}",
+                    category="版本更新",
+                    relevance=90,
+                    relevance_summary="推荐前往 GitHub Release 页面下载更新以获得最佳体验与最新功能。",
+                    source="软件更新",
+                    notice_id=f"update_{latest_ver}"
+                )
+            else:
+                print(f"[Daemon - Update] Update check completed: {res.get('message')}")
+
+        threading.Thread(target=_task, daemon=True).start()
+
     def start_infinite_loop(self):
         """
         Starts a resident daemon process that polls periodically using decoupled tracking for Notifications and SIS.
@@ -370,6 +403,12 @@ class BFSUAutomationDaemon:
         except Exception as e:
             print(f"[Daemon] Error re-triggering unacknowledged notifications on startup: {e}") 
         
+        # Trigger software update check on startup (honors configured update interval)
+        try:
+            self.check_software_updates(force=False)
+        except Exception as e:
+            print(f"[Daemon] Error triggering startup update check: {e}")
+
         while not self.stop_event.is_set():
             now = datetime.datetime.now()
             
@@ -379,6 +418,8 @@ class BFSUAutomationDaemon:
                     # Only validate once per cycle to avoid spamming
                     if not Config.validate():
                         self.run_notifications()
+                    # Also check for software updates periodically
+                    self.check_software_updates(force=False)
                 except Exception as e:
                     print(f"[Daemon] Unexpected error in notification loop: {e}")
                 
