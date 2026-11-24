@@ -101,7 +101,8 @@ class LLMSummarizer(BaseSummarizer):
                     'category': parsed.get('category', '其他'),
                     'relevance_score': int(parsed.get('relevance_score', 0)),
                     'relevance_summary': relevance_summary,
-                    'reason': relevance_summary  # Keep reason for backward compatibility
+                    'reason': relevance_summary,  # Keep reason for backward compatibility
+                    'is_llm': True
                 }
             else:
                 print(f"[LLMSummarizer] API error (status {resp.status_code}): {resp.text}. Falling back to Heuristic.")
@@ -160,7 +161,8 @@ class HeuristicSummarizer(BaseSummarizer):
             'category': category,
             'relevance_score': score,
             'relevance_summary': relevance_summary,
-            'reason': relevance_summary  # Keep reason for backward compatibility
+            'reason': relevance_summary,  # Keep reason for backward compatibility
+            'is_llm': False
         }
 
 def re_clean_json(text: str) -> str:

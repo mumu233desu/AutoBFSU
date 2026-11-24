@@ -92,7 +92,8 @@ def setup_tray(daemon, root_window):
                     relevance=90,
                     relevance_summary="系统检测到软件发布了新版本，点击可前往下载更新。",
                     source="软件更新",
-                    notice_id=f"update_{tag}"
+                    notice_id=f"update_{tag}",
+                    is_llm=False
                 )
             else:
                 msg = res.get("message", "当前已是最新版本") if ok else f"检查更新失败：{res.get('message', '网络异常')}"
@@ -162,7 +163,8 @@ def setup_tray(daemon, root_window):
             relevance=95,
             relevance_summary="极高相关度，因为这是您主动触发的测试。",
             source="本地调试",
-            notice_id="mock_id_" + datetime.datetime.now().strftime("%H%M%S")
+            notice_id="mock_id_" + datetime.datetime.now().strftime("%H%M%S"),
+            is_llm=False
         )
 
     from ..utils.autostart import is_autostart_enabled

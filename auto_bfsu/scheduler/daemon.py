@@ -87,7 +87,8 @@ class BFSUAutomationDaemon:
                             relevance=analysis.get('relevance_score', -1),
                             relevance_summary=analysis.get('relevance_summary', ''),
                             source="数字北外",
-                            notice_id=notice_id
+                            notice_id=notice_id,
+                            is_llm=analysis.get('is_llm', False)
                         )
 
                         HistoryManager.add_to_history_cache({
@@ -101,6 +102,7 @@ class BFSUAutomationDaemon:
                             'relevance': analysis.get('relevance_score', -1),
                             'relevance_summary': analysis.get('relevance_summary', ''),
                             'source': "数字北外",
+                            'is_llm': analysis.get('is_llm', False),
                             'acknowledged': False
                         })
                         new_notices_count += 1
@@ -398,7 +400,8 @@ class BFSUAutomationDaemon:
                             relevance=item.get('relevance', -1),
                             relevance_summary=item.get('relevance_summary', ''),
                             source=item.get('source', '数字北外'),
-                            notice_id=item.get('id', '')
+                            notice_id=item.get('id', ''),
+                            is_llm=item.get('is_llm', False)
                         )
         except Exception as e:
             print(f"[Daemon] Error re-triggering unacknowledged notifications on startup: {e}") 

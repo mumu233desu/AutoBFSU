@@ -8,10 +8,22 @@ from .theme import (
 from .core import gui_queue, get_root_coordinator, run_on_main_thread
 
 class NotificationPopup(ctk.CTkToplevel):
-    def __init__(self, master, title: str, publisher: str, date_str: str, url: str, summary: str = "", category: str = "", relevance: int = -1, relevance_summary: str = "", source: str = "数字北外", notice_id: str = None, in_background: bool = False):
+    def __init__(self, master, title: str, publisher: str, date_str: str, url: str, summary: str = "", category: str = "", relevance: int = -1, relevance_summary: str = "", source: str = "数字北外", notice_id: str = None, in_background: bool = False, is_llm: bool = None):
         super().__init__(master)
         self.notice_id = notice_id
         self.in_background = in_background
+
+        if is_llm is None:
+            # Auto-detect: if relevance_summary contains typical rule phrases, or no LLM configured
+            if "命中您的关注关键词" in (relevance_summary or "") or "未命中您的关注关键词" in (relevance_summary or ""):
+                self.is_llm = False
+            elif source in ("BB", "CS", "信科网站签到", "软件更新", "本地调试"):
+                self.is_llm = False
+            else:
+                from ..config import Config
+                self.is_llm = bool(Config.LLM_API_KEY and not any(p in Config.LLM_API_KEY.upper() for p in ["YOUR_", "PLACEHOLDER"]))
+        else:
+            self.is_llm = bool(is_llm)
 
         # Window settings
         self.title(f"{source}通知")
@@ -186,7 +198,11 @@ class NotificationPopup(ctk.CTkToplevel):
             )
             summary_card.pack(fill="both", expand=True, padx=18, pady=(0, 15))
 
-            summary_title = "🤖 AI 智能分析" if relevance_summary else "🤖 AI 摘要智能助手"
+            if self.is_llm:
+                summary_title = "🤖 AI 智能分析" if relevance_summary else "🤖 AI 摘要智能助手"
+            else:
+                summary_title = "📌 相关度分析" if relevance_summary else "📋 内容摘要"
+
             if self.relevance >= 0:
                 summary_title += f" (🎯 相关度: {relevance_level})"
 
@@ -310,7 +326,7 @@ class NotificationPopup(ctk.CTkToplevel):
         widget.bind("<B1-Motion>", self._do_move)
 
 
-def show_notification(title: str, publisher: str, date_str: str, url: str, summary: str = "", category: str = "", relevance: int = -1, relevance_summary: str = "", source: str = "数字北外", notice_id: str = None):
+def show_notification(title: str, publisher: str, date_str: str, url: str, summary: str = "", category: str = "", relevance: int = -1, relevance_summary: str = "", source: str = "数字北外", notice_id: str = None, is_llm: bool = None):
     """Post a notification popup request to the GUI thread-safe queue."""
     import os
     if os.environ.get("AUTO_BFSU_NO_POPUP") == "1":
@@ -321,15 +337,15 @@ def show_notification(title: str, publisher: str, date_str: str, url: str, summa
 
     root_ref = get_root_coordinator()
     if root_ref:
-        run_on_main_thread(_spawn_notification_main, title, publisher, date_str, url, summary, category, relevance, relevance_summary, source, None, notice_id)
+        run_on_main_thread(_spawn_notification_main, title, publisher, date_str, url, summary, category, relevance, relevance_summary, source, None, notice_id, is_llm)
     else:
         print("[Notifier] GUI loop not running, running standalone CTk instance...")
         standalone_root = ctk.CTk()
         standalone_root.withdraw()
-        _spawn_notification_main(title, publisher, date_str, url, summary, category, relevance, relevance_summary, source, master=standalone_root, notice_id=notice_id)
+        _spawn_notification_main(title, publisher, date_str, url, summary, category, relevance, relevance_summary, source, master=standalone_root, notice_id=notice_id, is_llm=is_llm)
         standalone_root.mainloop()
 
-def _spawn_notification_main(title, publisher, date_str, url, summary, category, relevance, relevance_summary, source="数字北外", master=None, notice_id=None):
+def _spawn_notification_main(title, publisher, date_str, url, summary, category, relevance, relevance_summary, source="数字北外", master=None, notice_id=None, is_llm=None):
     parent = master if master is not None else get_root_coordinator()
     
     # Check if full-screen application detection is enabled
@@ -344,4 +360,4 @@ def _spawn_notification_main(title, publisher, date_str, url, summary, category,
         except Exception as e:
             print(f"[Notifier] Error during fullscreen detection: {e}")
 
-    NotificationPopup(parent, title, publisher, date_str, url, summary, category, relevance, relevance_summary, source, notice_id, in_background=in_background)
+    NotificationPopup(parent, title, publisher, date_str, url, summary, category, relevance, relevance_summary, source, notice_id, in_background=in_background, is_llm=is_llm)

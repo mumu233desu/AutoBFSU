@@ -71,7 +71,18 @@ class NoticeCard(ctk.CTkFrame):
                 rel_level = "中"
                 rel_color = COLOR_ORANGE
                 
-            self.ai_lbl.configure(text=f"🤖 AI 智能分析 (🎯 相关度: {rel_level})", text_color=rel_color)
+            is_llm = item.get('is_llm')
+            if is_llm is None:
+                if "命中您的关注关键词" in relevance_summary or "未命中您的关注关键词" in relevance_summary:
+                    is_llm = False
+                elif item.get('source') in ("BB", "CS", "信科网站签到", "软件更新", "本地调试"):
+                    is_llm = False
+                else:
+                    from ..config import Config
+                    is_llm = bool(Config.LLM_API_KEY and not any(p in Config.LLM_API_KEY.upper() for p in ["YOUR_", "PLACEHOLDER"]))
+
+            header_prefix = "🤖 AI 智能分析" if is_llm else "📌 相关度分析"
+            self.ai_lbl.configure(text=f"{header_prefix} (🎯 相关度: {rel_level})", text_color=rel_color)
             self.sum_lbl.configure(text=f"摘要: {summary}")
             
             if relevance_summary:
