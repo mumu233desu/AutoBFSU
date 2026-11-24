@@ -79,6 +79,13 @@ class Config:
     GITHUB_REPO = "mumu233desu/AutoBFSU"
     UPDATE_CHECK_INTERVAL = os.getenv("UPDATE_CHECK_INTERVAL", "weekly").strip().lower()
 
+    # 10. Network Proxy & Granular Module Routing Settings
+    PROXY_MODE = os.getenv("PROXY_MODE", "smart").strip().lower()
+    CUSTOM_PROXY_URL = os.getenv("CUSTOM_PROXY_URL", "").strip()
+    PROXY_CAMPUS = os.getenv("PROXY_CAMPUS", "False").strip().lower() == "true"
+    PROXY_LLM = os.getenv("PROXY_LLM", "True").strip().lower() == "true"
+    PROXY_UPDATE = os.getenv("PROXY_UPDATE", "True").strip().lower() == "true"
+
 
     @classmethod
     def validate(cls):

@@ -15,6 +15,8 @@ urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
 class CASClient:
     def __init__(self):
         self.session = requests.Session()
+        from ..utils.proxy import configure_session
+        configure_session(self.session, "campus")
         self.headers = {
             "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
             "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,image/webp,image/apng,*/*;q=0.8",
@@ -104,6 +106,8 @@ class CASClient:
         Log in to BFSU Unified Identity Authentication.
         If SMS 2FA is needed, calls `sms_code_callback(mobile_number) -> str` to get the verification code.
         """
+        from ..utils.proxy import configure_session
+        configure_session(self.session, "campus")
         print("[CASClient] Checking session status...")
         if self._load_saved_session():
             if self.check_login_status():

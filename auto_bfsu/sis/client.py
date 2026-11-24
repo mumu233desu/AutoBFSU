@@ -7,6 +7,8 @@ from ..config import Config
 class SISClient:
     def __init__(self):
         self.session = requests.Session()
+        from ..utils.proxy import configure_session
+        configure_session(self.session, "campus")
         self.base_url = "https://cs.bfsu.edu.cn"
         self.headers = {
             "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
@@ -22,6 +24,8 @@ class SISClient:
         Log in to the SIS platform using the student ID and password.
         Note: The login parameters must be GBK-encoded.
         """
+        from ..utils.proxy import configure_session
+        configure_session(self.session, "campus")
         login_action_url = f"{self.base_url}/action/login.jsp"
         print(f"[SISClient] Logging in to SIS Platform with Student ID: {Config.STUDENT_ID}...")
 

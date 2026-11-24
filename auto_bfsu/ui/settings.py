@@ -113,6 +113,7 @@ class SettingsWindow(ctk.CTkToplevel):
         self.tab_auth = self.tabview.add("   🔐 账号凭证   ")
         self.tab_scheduler = self.tabview.add("   ⏱️ 运行参数   ")
         self.tab_ai = self.tabview.add("   🤖 AI 总结   ")
+        self.tab_proxy = self.tabview.add("   🌐 网络代理   ")
         self.tab_about = self.tabview.add("   ℹ️ 关于与更新   ")
         
         # ------------------ TAB 1: 🔐 账号凭证 ------------------
@@ -282,7 +283,197 @@ class SettingsWindow(ctk.CTkToplevel):
         self.ent_keywords.pack(anchor="w", padx=20, pady=(0, 15))
         self.ent_keywords.insert(0, Config.KEYWORDS_RAW)
 
-        # ------------------ TAB 4: ℹ️ 关于与更新 ------------------
+        # ------------------ TAB 4: 🌐 网络代理 ------------------
+        # 1. Proxy Mode Header & OptionMenu
+        ctk.CTkLabel(
+            self.tab_proxy,
+            text="网络代理工作模式:",
+            font=get_font(size=13, weight="bold")
+        ).pack(anchor="w", padx=20, pady=(15, 2))
+
+        proxy_mode_options = [
+            "智能分流 (推荐: 校内直连，AI与更新走代理)",
+            "全部直连 (禁用所有网络代理)",
+            "全部走代理 (所有网络请求均走代理)",
+            "自定义细分配置 (自由选择各模块)"
+        ]
+        proxy_mode_map_rev = {
+            "smart": "智能分流 (推荐: 校内直连，AI与更新走代理)",
+            "direct": "全部直连 (禁用所有网络代理)",
+            "system": "全部走代理 (所有网络请求均走代理)",
+            "custom": "自定义细分配置 (自由选择各模块)"
+        }
+        current_proxy_mode = getattr(Config, "PROXY_MODE", "smart").lower()
+        initial_mode_opt = proxy_mode_map_rev.get(current_proxy_mode, proxy_mode_options[0])
+
+        self.opt_proxy_mode = ctk.CTkOptionMenu(
+            self.tab_proxy,
+            values=proxy_mode_options,
+            width=380,
+            fg_color=COLOR_BG,
+            button_color=COLOR_CARD,
+            button_hover_color=COLOR_BORDER,
+            dropdown_fg_color=COLOR_CARD,
+            dropdown_hover_color=COLOR_BORDER,
+            font=get_font(size=12),
+            command=self._on_proxy_mode_change
+        )
+        self.opt_proxy_mode.pack(anchor="w", padx=20, pady=(0, 6))
+        self.opt_proxy_mode.set(initial_mode_opt)
+
+        self.lbl_proxy_mode_desc = ctk.CTkLabel(
+            self.tab_proxy,
+            text="",
+            font=get_font(size=11),
+            text_color=COLOR_TEXT_SECONDARY,
+            justify="left",
+            wraplength=520,
+            anchor="w"
+        )
+        self.lbl_proxy_mode_desc.pack(anchor="w", padx=20, pady=(0, 15))
+
+        # 2. Custom Proxy Address Configuration Frame
+        ctk.CTkLabel(
+            self.tab_proxy,
+            text="代理服务器地址 (留空则默认自动使用系统代理):",
+            font=get_font(size=13, weight="bold")
+        ).pack(anchor="w", padx=20, pady=(5, 2))
+
+        proxy_addr_frame = ctk.CTkFrame(self.tab_proxy, fg_color="transparent")
+        proxy_addr_frame.pack(fill="x", padx=20, pady=(0, 4))
+
+        self.ent_custom_proxy = ctk.CTkEntry(
+            proxy_addr_frame,
+            width=360,
+            placeholder_text="例如 http://127.0.0.1:10808 (留空默认使用系统代理)",
+            fg_color=COLOR_BG,
+            border_color=COLOR_BORDER,
+            text_color=COLOR_TEXT_LIGHT
+        )
+        self.ent_custom_proxy.pack(side="left")
+        self.ent_custom_proxy.insert(0, getattr(Config, "CUSTOM_PROXY_URL", ""))
+
+        self.btn_detect_proxy = ctk.CTkButton(
+            proxy_addr_frame,
+            text="🔍 识别系统当前代理",
+            width=150,
+            height=32,
+            font=get_font(size=12, weight="bold"),
+            fg_color=COLOR_CARD,
+            hover_color=COLOR_BORDER,
+            border_width=1,
+            border_color=COLOR_BORDER,
+            text_color=COLOR_TEXT_LIGHT,
+            command=self._on_detect_system_proxy
+        )
+        self.btn_detect_proxy.pack(side="left", padx=(12, 0))
+
+        from ..utils.proxy import get_detected_system_proxy_url
+        detected_sys_url = get_detected_system_proxy_url()
+        sys_hint = f"当前检测到的系统代理: {detected_sys_url}" if detected_sys_url else "当前未检测到系统代理 (直连)"
+        self.lbl_detected_proxy = ctk.CTkLabel(
+            self.tab_proxy,
+            text=sys_hint,
+            font=get_font(size=11),
+            text_color=COLOR_TEXT_SECONDARY,
+            justify="left"
+        )
+        self.lbl_detected_proxy.pack(anchor="w", padx=20, pady=(0, 15))
+
+        # 3. Granular Module Proxy Toggles
+        ctk.CTkLabel(
+            self.tab_proxy,
+            text="业务模块代理路由策略 (在自定义模式下可自由勾选):",
+            font=get_font(size=13, weight="bold")
+        ).pack(anchor="w", padx=20, pady=(5, 4))
+
+        self.chk_proxy_campus = ctk.CTkCheckBox(
+            self.tab_proxy,
+            text="🏫 校内教务模块 (数字北外、Blackboard、信科网站) [推荐直连，防校园网拦截]",
+            font=get_font(size=12),
+            text_color=COLOR_TEXT_LIGHT,
+            border_color=COLOR_BORDER,
+            hover_color=COLOR_ACCENT_HOVER,
+            fg_color=COLOR_ACCENT
+        )
+        self.chk_proxy_campus.pack(anchor="w", padx=20, pady=(2, 6))
+
+        self.chk_proxy_llm = ctk.CTkCheckBox(
+            self.tab_proxy,
+            text="🤖 AI 智能总结模块 (LLM API 请求与连通性测试) [推荐走代理，防连接中断]",
+            font=get_font(size=12),
+            text_color=COLOR_TEXT_LIGHT,
+            border_color=COLOR_BORDER,
+            hover_color=COLOR_ACCENT_HOVER,
+            fg_color=COLOR_ACCENT
+        )
+        self.chk_proxy_llm.pack(anchor="w", padx=20, pady=(2, 6))
+
+        self.chk_proxy_update = ctk.CTkCheckBox(
+            self.tab_proxy,
+            text="🔄 软件更新检查模块 (GitHub Releases 版本查询) [推荐走代理，防访问受限]",
+            font=get_font(size=12),
+            text_color=COLOR_TEXT_LIGHT,
+            border_color=COLOR_BORDER,
+            hover_color=COLOR_ACCENT_HOVER,
+            fg_color=COLOR_ACCENT
+        )
+        self.chk_proxy_update.pack(anchor="w", padx=20, pady=(2, 15))
+
+        # Initial checkbox values
+        if getattr(Config, "PROXY_CAMPUS", False):
+            self.chk_proxy_campus.select()
+        else:
+            self.chk_proxy_campus.deselect()
+
+        if getattr(Config, "PROXY_LLM", True):
+            self.chk_proxy_llm.select()
+        else:
+            self.chk_proxy_llm.deselect()
+
+        if getattr(Config, "PROXY_UPDATE", True):
+            self.chk_proxy_update.select()
+        else:
+            self.chk_proxy_update.deselect()
+
+        # 4. Proxy Connectivity Test Frame
+        ctk.CTkLabel(
+            self.tab_proxy,
+            text="代理连通性测试:",
+            font=get_font(size=13, weight="bold")
+        ).pack(anchor="w", padx=20, pady=(5, 2))
+
+        proxy_test_frame = ctk.CTkFrame(self.tab_proxy, fg_color="transparent")
+        proxy_test_frame.pack(fill="x", padx=20, pady=(0, 10))
+
+        self.btn_test_proxy = ctk.CTkButton(
+            proxy_test_frame,
+            text="⚡ 测试网络代理连通性",
+            width=160,
+            height=32,
+            font=get_font(size=12, weight="bold"),
+            fg_color=COLOR_ACCENT,
+            hover_color=COLOR_ACCENT_HOVER,
+            text_color="#FFFFFF",
+            command=self._on_test_proxy
+        )
+        self.btn_test_proxy.pack(side="left")
+
+        self.lbl_proxy_test_result = ctk.CTkLabel(
+            proxy_test_frame,
+            text="点击可测试当前代理设置能否成功连接外部服务。",
+            font=get_font(size=12),
+            text_color=COLOR_TEXT_SECONDARY,
+            justify="left",
+            wraplength=340,
+            anchor="w"
+        )
+        self.lbl_proxy_test_result.pack(side="left", padx=(12, 0), fill="x", expand=True)
+
+        # Trigger initial mode styling
+        self._on_proxy_mode_change(initial_mode_opt)
+
+        # ------------------ TAB 5: ℹ️ 关于与更新 ------------------
         # 1. App Info Header Card
         info_card = ctk.CTkFrame(self.tab_about, fg_color=COLOR_BG, border_width=1, border_color=COLOR_BORDER, corner_radius=10)
         info_card.pack(fill="x", padx=20, pady=(15, 12))
@@ -409,6 +600,83 @@ class SettingsWindow(ctk.CTkToplevel):
         
         # (Bottom bar moved to top for fixed layout)
 
+    def _on_proxy_mode_change(self, choice: str):
+        if "智能分流" in choice:
+            self.lbl_proxy_mode_desc.configure(
+                text="💡 自动分流：校内教务（数字北外、Blackboard、信科网站）强制直连，防止被校园网防火墙拦截；AI 总结与版本更新走代理，防止网络阻断。"
+            )
+            self.chk_proxy_campus.deselect()
+            self.chk_proxy_llm.select()
+            self.chk_proxy_update.select()
+            self.chk_proxy_campus.configure(state="disabled")
+            self.chk_proxy_llm.configure(state="disabled")
+            self.chk_proxy_update.configure(state="disabled")
+        elif "全部直连" in choice:
+            self.lbl_proxy_mode_desc.configure(
+                text="🚫 禁用一切代理设置，所有网络请求均尝试直接连接（若系统开启了全局代理也将强制绕过）。"
+            )
+            self.chk_proxy_campus.deselect()
+            self.chk_proxy_llm.deselect()
+            self.chk_proxy_update.deselect()
+            self.chk_proxy_campus.configure(state="disabled")
+            self.chk_proxy_llm.configure(state="disabled")
+            self.chk_proxy_update.configure(state="disabled")
+        elif "全部走代理" in choice:
+            self.lbl_proxy_mode_desc.configure(
+                text="🌍 所有模块均通过系统代理或自定义代理服务器连接。注意：校内教务可能因海外IP而被校园防火墙拦截。"
+            )
+            self.chk_proxy_campus.select()
+            self.chk_proxy_llm.select()
+            self.chk_proxy_update.select()
+            self.chk_proxy_campus.configure(state="disabled")
+            self.chk_proxy_llm.configure(state="disabled")
+            self.chk_proxy_update.configure(state="disabled")
+        else: # 自定义细分配置
+            self.lbl_proxy_mode_desc.configure(
+                text="🎛️ 您可以在下方自由指定每个业务模块是否走代理，并可填写自定义代理服务器地址。"
+            )
+            self.chk_proxy_campus.configure(state="normal")
+            self.chk_proxy_llm.configure(state="normal")
+            self.chk_proxy_update.configure(state="normal")
+
+    def _on_detect_system_proxy(self):
+        from ..utils.proxy import get_detected_system_proxy_url
+        detected = get_detected_system_proxy_url()
+        if detected:
+            self.ent_custom_proxy.delete(0, "end")
+            self.ent_custom_proxy.insert(0, detected)
+            self.lbl_detected_proxy.configure(text=f"✅ 识别成功！系统当前代理: {detected}", text_color="#34C759")
+        else:
+            self.lbl_detected_proxy.configure(text="ℹ️ 系统当前未配置任何代理 (处于直连模式)", text_color=COLOR_TEXT_SECONDARY)
+
+    def _on_test_proxy(self):
+        proxy_url = self.ent_custom_proxy.get().strip()
+        self.btn_test_proxy.configure(state="disabled", text="⏳ 正在测试代理...")
+        self.lbl_proxy_test_result.configure(text="正在向目标测试端点发起探测请求，请稍候...", text_color=COLOR_TEXT_SECONDARY)
+
+        def _worker():
+            from ..utils.proxy import test_proxy_connection
+            ok, msg = test_proxy_connection(proxy_url if proxy_url else None)
+
+            def _update_ui():
+                try:
+                    if not self.winfo_exists():
+                        return
+                    self.btn_test_proxy.configure(state="normal", text="⚡ 测试网络代理连通性")
+                    if ok:
+                        self.lbl_proxy_test_result.configure(text=f"✅ {msg}", text_color="#34C759")
+                    else:
+                        self.lbl_proxy_test_result.configure(text=f"❌ {msg}", text_color="#FF453A")
+                except Exception:
+                    pass
+
+            try:
+                self.after(0, _update_ui)
+            except Exception:
+                pass
+
+        threading.Thread(target=_worker, daemon=True).start()
+
     def _on_check_update(self):
         """Execute non-blocking software update check."""
         self.btn_check_update.configure(state="disabled", text="⏳ 正在检查...")
@@ -528,6 +796,18 @@ class SettingsWindow(ctk.CTkToplevel):
             "从不": "never"
         }
         update_interval_val = interval_reverse_map.get(self.opt_update_interval.get(), "weekly")
+
+        proxy_mode_map = {
+            "智能分流 (推荐: 校内直连，AI与更新走代理)": "smart",
+            "全部直连 (禁用所有网络代理)": "direct",
+            "全部走代理 (所有网络请求均走代理)": "system",
+            "自定义细分配置 (自由选择各模块)": "custom"
+        }
+        proxy_mode_val = proxy_mode_map.get(self.opt_proxy_mode.get(), "smart")
+        custom_proxy_val = self.ent_custom_proxy.get().strip()
+        proxy_campus_val = self.chk_proxy_campus.get() == 1
+        proxy_llm_val = self.chk_proxy_llm.get() == 1
+        proxy_update_val = self.chk_proxy_update.get() == 1
         
         sis_times = self.ent_sis_times.get().strip()
         interval_val = self.ent_interval.get().strip()
@@ -603,6 +883,13 @@ class SettingsWindow(ctk.CTkToplevel):
             "",
             "# 6. 软件自动检查更新周期 (weekly / daily / startup / never)",
             f"UPDATE_CHECK_INTERVAL={update_interval_val}",
+            "",
+            "# 7. 网络代理与模块分流策略 (smart / direct / system / custom)",
+            f"PROXY_MODE={proxy_mode_val}",
+            f"CUSTOM_PROXY_URL={custom_proxy_val}",
+            f"PROXY_CAMPUS={'True' if proxy_campus_val else 'False'}",
+            f"PROXY_LLM={'True' if proxy_llm_val else 'False'}",
+            f"PROXY_UPDATE={'True' if proxy_update_val else 'False'}",
             ""
         ]
         
@@ -655,6 +942,11 @@ class SettingsWindow(ctk.CTkToplevel):
             Config.ENABLE_SIS_CHECK = enable_sis if getattr(Config, 'DEVELOPER_MODE', False) else False
             Config.ENABLE_FULLSCREEN_CHECK = enable_fullscreen
             Config.UPDATE_CHECK_INTERVAL = update_interval_val
+            Config.PROXY_MODE = proxy_mode_val
+            Config.CUSTOM_PROXY_URL = custom_proxy_val
+            Config.PROXY_CAMPUS = proxy_campus_val
+            Config.PROXY_LLM = proxy_llm_val
+            Config.PROXY_UPDATE = proxy_update_val
             
             Config.NOTIFICATION_INTERVAL = interval_int
             Config.SIS_CHECK_INTERVAL = sis_interval_int

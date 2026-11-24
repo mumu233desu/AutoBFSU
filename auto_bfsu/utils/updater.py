@@ -121,7 +121,9 @@ def check_github_update(current_version: str = None, repo: str = None, force: bo
     }
 
     try:
-        resp = requests.get(url, headers=headers, timeout=8)
+        from .proxy import get_proxies_for_module
+        update_proxies = get_proxies_for_module("update")
+        resp = requests.get(url, headers=headers, timeout=8, proxies=update_proxies)
         record_update_check()
 
         if resp.status_code == 200:

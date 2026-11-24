@@ -72,11 +72,14 @@ class LLMSummarizer(BaseSummarizer):
                 "response_format": {"type": "json_object"}
             }
 
+            from ..utils.proxy import get_proxies_for_module
+            llm_proxies = get_proxies_for_module("llm")
+
             resp = None
             max_retries = 2
             for attempt in range(max_retries):
                 try:
-                    resp = requests.post(url, json=payload, headers=headers, timeout=15)
+                    resp = requests.post(url, json=payload, headers=headers, timeout=15, proxies=llm_proxies)
                     break
                 except (requests.exceptions.SSLError, requests.exceptions.ConnectionError, requests.exceptions.Timeout) as net_err:
                     if attempt < max_retries - 1:
@@ -213,6 +216,9 @@ def test_llm_connection(api_key: str, base_url: str, model: str) -> tuple[bool, 
         "temperature": 0.1
     }
 
+    from ..utils.proxy import get_proxies_for_module
+    llm_proxies = get_proxies_for_module("llm")
+
     start_time = time.time()
     resp = None
     last_exc = None
@@ -220,7 +226,7 @@ def test_llm_connection(api_key: str, base_url: str, model: str) -> tuple[bool, 
 
     for attempt in range(max_retries):
         try:
-            resp = requests.post(url, json=payload, headers=headers, timeout=12)
+            resp = requests.post(url, json=payload, headers=headers, timeout=12, proxies=llm_proxies)
             break
         except (requests.exceptions.SSLError, requests.exceptions.ConnectionError, requests.exceptions.Timeout) as e:
             last_exc = e
