@@ -232,9 +232,9 @@ def test_llm_connection(api_key: str, base_url: str, model: str) -> tuple[bool, 
 
     if resp is None and last_exc:
         if isinstance(last_exc, requests.exceptions.Timeout):
-            return False, f"请求超时 (已重试 {max_retries} 次仍无响应，耗时 {latency_ms}ms，请检查端点连通性或代理配置)"
+            return False, f"请求超时 (已重试 {max_retries} 次仍无响应，耗时 {latency_ms}ms，请检查端点连通性或网络配置)"
         elif isinstance(last_exc, requests.exceptions.SSLError) or "SSL" in str(last_exc) or "EOF" in str(last_exc):
-            return False, f"SSL 握手被阻断/重置 (Cloudflare CDN 节点受阻，耗时 {latency_ms}ms，建议重试或开启科学上网全局代理)"
+            return False, f"SSL 握手中断或连接重置 (网络环境波动，耗时 {latency_ms}ms，建议稍后重试或检查网络配置)"
         elif isinstance(last_exc, requests.exceptions.ConnectionError):
             return False, f"网络连接失败 (已重试 {max_retries} 次无法连接至端点，耗时 {latency_ms}ms，请检查 Base URL 是否正确或网络是否可达)"
         return False, f"发生网络异常: {last_exc} (耗时 {latency_ms}ms)"
