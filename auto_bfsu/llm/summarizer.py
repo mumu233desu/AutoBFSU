@@ -1,4 +1,5 @@
 import json
+import time
 import requests
 from ..config import Config
 
@@ -71,8 +72,19 @@ class LLMSummarizer(BaseSummarizer):
                 "response_format": {"type": "json_object"}
             }
 
-            resp = requests.post(url, json=payload, headers=headers, timeout=15)
-            if resp.status_code == 200:
+            resp = None
+            max_retries = 2
+            for attempt in range(max_retries):
+                try:
+                    resp = requests.post(url, json=payload, headers=headers, timeout=15)
+                    break
+                except (requests.exceptions.SSLError, requests.exceptions.ConnectionError, requests.exceptions.Timeout) as net_err:
+                    if attempt < max_retries - 1:
+                        time.sleep(0.5)
+                        continue
+                    raise net_err
+
+            if resp is not None and resp.status_code == 200:
                 result = resp.json()
                 content_text = result["choices"][0]["message"]["content"].strip()
                 # Clean up any potential markdown wraps
@@ -202,10 +214,32 @@ def test_llm_connection(api_key: str, base_url: str, model: str) -> tuple[bool, 
     }
 
     start_time = time.time()
-    try:
-        resp = requests.post(url, json=payload, headers=headers, timeout=12)
-        latency_ms = int((time.time() - start_time) * 1000)
+    resp = None
+    last_exc = None
+    max_retries = 3
 
+    for attempt in range(max_retries):
+        try:
+            resp = requests.post(url, json=payload, headers=headers, timeout=12)
+            break
+        except (requests.exceptions.SSLError, requests.exceptions.ConnectionError, requests.exceptions.Timeout) as e:
+            last_exc = e
+            if attempt < max_retries - 1:
+                time.sleep(0.5)
+                continue
+
+    latency_ms = int((time.time() - start_time) * 1000)
+
+    if resp is None and last_exc:
+        if isinstance(last_exc, requests.exceptions.Timeout):
+            return False, f"请求超时 (已重试 {max_retries} 次仍无响应，耗时 {latency_ms}ms，请检查端点连通性或代理配置)"
+        elif isinstance(last_exc, requests.exceptions.SSLError) or "SSL" in str(last_exc) or "EOF" in str(last_exc):
+            return False, f"SSL 握手被阻断/重置 (Cloudflare CDN 节点受阻，耗时 {latency_ms}ms，建议重试或开启科学上网全局代理)"
+        elif isinstance(last_exc, requests.exceptions.ConnectionError):
+            return False, f"网络连接失败 (已重试 {max_retries} 次无法连接至端点，耗时 {latency_ms}ms，请检查 Base URL 是否正确或网络是否可达)"
+        return False, f"发生网络异常: {last_exc} (耗时 {latency_ms}ms)"
+
+    try:
         if resp.status_code != 200:
             error_msg = f"HTTP {resp.status_code}"
             hint = ""
