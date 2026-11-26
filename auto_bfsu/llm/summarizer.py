@@ -21,6 +21,8 @@ class LLMSummarizer(BaseSummarizer):
         self.api_key = Config.LLM_API_KEY
         self.base_url = Config.LLM_BASE_URL
         self.model = Config.LLM_MODEL
+        self.api_type = getattr(Config, "LLM_API_TYPE", "chat").lower()
+        self.user_agent = getattr(Config, "LLM_USER_AGENT", "")
         self.keywords = Config.KEYWORDS
 
     def summarize(self, title: str, content: str) -> dict:
@@ -33,18 +35,12 @@ class LLMSummarizer(BaseSummarizer):
             return HeuristicSummarizer().summarize(title, content)
 
         # Standard Prompt
-        prompt = f"""你是一个智能北外助手。请对以下学校通知进行摘要，并智能评估该通知与学生的实际相关度（关注方向：{", ".join(self.keywords)}）。
-
-【关键评估要求 - 语义分析而非生硬词语匹配】：
-1. 提供的关注方向仅为线索，严禁只因为通知文本中含有某一个字词而给出高分！
-2. 请进行【深度语义分析】：判断该通知是否需要该学生“采取行动”或“高度关注”。
-3. 任何【过去事件总结报告】（如：某研讨会圆满结束、外宾来访、某院系开展了某学习活动等新闻性通知），由于学生无需采取任何行动，请一律评定为“低相关度”（相关度分数 0-30）。
-4. 任何【面向特定极少数或非学生群体】的通知（如：面向外籍学生的汉语桥夏令营、教职工体检等），对普通本科生而言，也请一律评定为“低相关度”（相关度分数 0-30）。
-5. 只有真正关乎“选课安排、必修/选修学分、课程签到、全校考试、重大放假安排、学分冲抵、专业核心讲座”等对学生日常学习/生活有直接影响的通知，才可以评为“中”（40-79）或“高”（80-100）相关度。
+        clean_content = content[:1000]
+        prompt = f"""你是一个智能北外助手。请对以下学校通知进行摘要，并智能评估该通知与学生的实际相关度（关注方向：{", ".join(self.keywords[:8])}）。
 
 通知标题: {title}
 通知全文:
-{content[:1000]} # Limit to 1000 chars to save tokens
+{clean_content}
 
 请以 JSON 格式输出，不要包含 Markdown 格式标记（如 ```json 等），严格包含以下字段：
 {{
@@ -55,31 +51,43 @@ class LLMSummarizer(BaseSummarizer):
 }}"""
 
         try:
-            # Let's use a standard requests call to the OpenAI compatible endpoint.
-            # This is extremely robust and avoids any version incompatibilities of the openai package.
-            url = f"{self.base_url.rstrip('/')}/chat/completions"
-            headers = {
-                "Authorization": f"Bearer {self.api_key}",
-                "Content-Type": "application/json"
-            }
-            payload = {
-                "model": self.model,
-                "messages": [
-                    {"role": "system", "content": "You are a helpful assistant that strictly outputs JSON."},
-                    {"role": "user", "content": prompt}
-                ],
-                "temperature": 0.3,
-                "response_format": {"type": "json_object"}
-            }
+            url = normalize_llm_url(self.base_url, self.api_type)
+            headers = get_llm_headers(self.api_key, self.user_agent)
+
+            if self.api_type == "responses":
+                payload = {
+                    "model": self.model,
+                    "input": [
+                        {"role": "system", "content": "You are a helpful assistant that strictly outputs JSON."},
+                        {"role": "user", "content": prompt}
+                    ],
+                    "temperature": 0.3
+                }
+            else:
+                payload = {
+                    "model": self.model,
+                    "messages": [
+                        {"role": "system", "content": "You are a helpful assistant that strictly outputs JSON."},
+                        {"role": "user", "content": prompt}
+                    ],
+                    "temperature": 0.3,
+                    "response_format": {"type": "json_object"}
+                }
 
             from ..utils.proxy import get_proxies_for_module
             llm_proxies = get_proxies_for_module("llm")
 
             resp = None
-            max_retries = 2
+            max_retries = 3
             for attempt in range(max_retries):
                 try:
                     resp = requests.post(url, json=payload, headers=headers, timeout=15, proxies=llm_proxies)
+                    if resp.status_code == 200:
+                        break
+                    elif resp.status_code in (429, 500, 502, 503, 504) or (resp.status_code == 400 and "upstream" in resp.text.lower()):
+                        if attempt < max_retries - 1:
+                            time.sleep(1.0)
+                            continue
                     break
                 except (requests.exceptions.SSLError, requests.exceptions.ConnectionError, requests.exceptions.Timeout) as net_err:
                     if attempt < max_retries - 1:
@@ -89,7 +97,12 @@ class LLMSummarizer(BaseSummarizer):
 
             if resp is not None and resp.status_code == 200:
                 result = resp.json()
-                content_text = result["choices"][0]["message"]["content"].strip()
+                if self.api_type == "responses":
+                    content_text = extract_responses_api_text(result)
+                else:
+                    choices = result.get("choices", [])
+                    content_text = choices[0]["message"]["content"].strip() if choices else ""
+                
                 # Clean up any potential markdown wraps
                 content_text = re_clean_json(content_text)
                 parsed = json.loads(content_text)
@@ -177,10 +190,75 @@ def re_clean_json(text: str) -> str:
     return text.strip()
 
 
-def test_llm_connection(api_key: str, base_url: str, model: str) -> tuple[bool, str]:
+def get_llm_headers(api_key: str, user_agent: str | None = None) -> dict:
+    """
+    Build HTTP headers for LLM API request.
+    Handles Bearer token and User-Agent presets/omission.
+    If user_agent == '__OMIT__', User-Agent header is set to None (stripped by requests).
+    """
+    headers = {
+        "Authorization": f"Bearer {api_key}",
+        "Content-Type": "application/json"
+    }
+    ua = user_agent if user_agent is not None else getattr(Config, "LLM_USER_AGENT", "")
+    if ua == "__OMIT__":
+        headers["User-Agent"] = None  # requests strips the User-Agent header completely when value is None
+    elif ua:
+        headers["User-Agent"] = ua
+    return headers
+
+
+def normalize_llm_url(base_url: str, api_type: str = "chat") -> str:
+    """
+    Normalizes base_url according to api_type ('chat' or 'responses').
+    """
+    clean = (base_url or "").strip().rstrip("/")
+    api_type = (api_type or "chat").strip().lower()
+    if api_type == "responses":
+        if clean.endswith("/chat/completions"):
+            clean = clean[:-len("/chat/completions")].rstrip("/")
+        if not clean.endswith(("/responses", "/response")):
+            clean = f"{clean}/responses"
+        return clean
+    else:
+        if clean.endswith(("/responses", "/response")):
+            if clean.endswith("/responses"):
+                clean = clean[:-len("/responses")].rstrip("/")
+            elif clean.endswith("/response"):
+                clean = clean[:-len("/response")].rstrip("/")
+        if not clean.endswith("/chat/completions"):
+            clean = f"{clean}/chat/completions"
+        return clean
+
+
+def extract_responses_api_text(res_json: dict) -> str:
+    """
+    Extracts output text from an OpenAI Responses API response payload.
+    Safely skips reasoning / thought items and targets message/output_text.
+    """
+    if "text" in res_json and isinstance(res_json["text"], str):
+        return res_json["text"].strip()
+    for item in res_json.get("output", []):
+        if not isinstance(item, dict):
+            continue
+        if item.get("type") == "message" and item.get("role") == "assistant":
+            for c in item.get("content", []):
+                if isinstance(c, dict):
+                    if c.get("type") == "output_text" and "text" in c:
+                        return c["text"].strip()
+                    elif "text" in c:
+                        return c["text"].strip()
+        elif "content" in item and isinstance(item["content"], list):
+            for c in item["content"]:
+                if isinstance(c, dict) and "text" in c:
+                    return c["text"].strip()
+    return ""
+
+
+def test_llm_connection(api_key: str, base_url: str, model: str, api_type: str = "chat", user_agent: str = "") -> tuple[bool, str]:
     """
     Tests connectivity to the LLM API using the provided credentials.
-    Sends a simple math problem (1+1=?) requesting a structured JSON response.
+    Supports both Chat Completions API (/chat/completions) and Responses API (/responses).
     Returns (success: bool, detail_message: str).
     """
     import time
@@ -188,6 +266,8 @@ def test_llm_connection(api_key: str, base_url: str, model: str) -> tuple[bool, 
     api_key = (api_key or "").strip()
     base_url = (base_url or "").strip()
     model = (model or "").strip()
+    api_type = (api_type or "chat").strip().lower()
+    user_agent = (user_agent or "").strip()
 
     if not api_key or any(p in api_key.upper() for p in ["YOUR_", "PLACEHOLDER"]):
         return False, "API Key 未填写或使用了占位符！"
@@ -196,27 +276,29 @@ def test_llm_connection(api_key: str, base_url: str, model: str) -> tuple[bool, 
     if not model:
         return False, "模型名称 (Model) 不能为空！"
 
-    # Normalize endpoint URL
-    clean_base = base_url.rstrip("/")
-    if not clean_base.endswith("/chat/completions"):
-        url = f"{clean_base}/chat/completions"
-    else:
-        url = clean_base
-
-    headers = {
-        "Authorization": f"Bearer {api_key}",
-        "Content-Type": "application/json"
-    }
+    # Normalize endpoint URL and headers
+    url = normalize_llm_url(base_url, api_type)
+    headers = get_llm_headers(api_key, user_agent)
 
     prompt = '请计算 1 + 1 等于几。严格以 JSON 格式输出，不要包含任何 markdown 或额外文字：{"result": 2}'
-    payload = {
-        "model": model,
-        "messages": [
-            {"role": "system", "content": "You are a helpful assistant that strictly outputs JSON."},
-            {"role": "user", "content": prompt}
-        ],
-        "temperature": 0.1
-    }
+    if api_type == "responses":
+        payload = {
+            "model": model,
+            "input": [
+                {"role": "system", "content": "You are a helpful assistant that strictly outputs JSON."},
+                {"role": "user", "content": prompt}
+            ],
+            "temperature": 0.1
+        }
+    else:
+        payload = {
+            "model": model,
+            "messages": [
+                {"role": "system", "content": "You are a helpful assistant that strictly outputs JSON."},
+                {"role": "user", "content": prompt}
+            ],
+            "temperature": 0.1
+        }
 
     from ..utils.proxy import get_proxies_for_module
     llm_proxies = get_proxies_for_module("llm")
@@ -229,6 +311,12 @@ def test_llm_connection(api_key: str, base_url: str, model: str) -> tuple[bool, 
     for attempt in range(max_retries):
         try:
             resp = requests.post(url, json=payload, headers=headers, timeout=12, proxies=llm_proxies)
+            if resp.status_code == 200:
+                break
+            elif resp.status_code in (429, 500, 502, 503, 504) or (resp.status_code == 400 and "upstream" in resp.text.lower()):
+                if attempt < max_retries - 1:
+                    time.sleep(1.0)
+                    continue
             break
         except (requests.exceptions.SSLError, requests.exceptions.ConnectionError, requests.exceptions.Timeout) as e:
             last_exc = e
@@ -237,6 +325,9 @@ def test_llm_connection(api_key: str, base_url: str, model: str) -> tuple[bool, 
                 continue
 
     latency_ms = int((time.time() - start_time) * 1000)
+
+    protocol_name = "Responses API" if api_type == "responses" else "Chat Completions"
+    ua_tag = f" [UA: {user_agent}]" if user_agent and user_agent != "__OMIT__" else (" [完全不带 UA]" if user_agent == "__OMIT__" else "")
 
     if resp is None and last_exc:
         if isinstance(last_exc, requests.exceptions.Timeout):
@@ -266,14 +357,21 @@ def test_llm_connection(api_key: str, base_url: str, model: str) -> tuple[bool, 
                 hint = " (提示: OpenRouter 的 Base URL 应包含 /api/v1，例如 https://openrouter.ai/api/v1)"
             elif resp.status_code == 401:
                 hint = " (提示: 请检查 API Key 是否有效或过期)"
+            elif resp.status_code == 403 and "client_not_allowed" in error_msg:
+                hint = " (提示: 目标服务限制了客户端，请在设置中选择允许的 User-Agent 预设如 Cline/Cursor)"
 
-            return False, f"请求失败 [{error_msg}]{hint} (耗时 {latency_ms}ms)"
+            return False, f"请求失败 [{protocol_name}{ua_tag}] [{error_msg}]{hint} (耗时 {latency_ms}ms)"
 
         res_json = resp.json()
-        if "choices" not in res_json or not res_json["choices"]:
-            return False, f"API 返回成功但缺少 choices 数据节点 (耗时 {latency_ms}ms)"
+        if api_type == "responses":
+            content = extract_responses_api_text(res_json)
+            if not content:
+                return False, f"[{protocol_name}{ua_tag}] 返回成功但未解析出文本内容 (output 节点为空或未包含 output_text，耗时 {latency_ms}ms)"
+        else:
+            if "choices" not in res_json or not res_json["choices"]:
+                return False, f"[{protocol_name}{ua_tag}] 返回成功但缺少 choices 数据节点 (耗时 {latency_ms}ms)"
+            content = res_json["choices"][0]["message"]["content"].strip()
 
-        content = res_json["choices"][0]["message"]["content"].strip()
         cleaned = re_clean_json(content)
 
         # Validate answer
@@ -286,11 +384,11 @@ def test_llm_connection(api_key: str, base_url: str, model: str) -> tuple[bool, 
             pass
 
         if parsed_answer is not None and str(parsed_answer).strip() == "2":
-            return True, f"测试成功！模型响应正常，JSON解析及计算均正确 (1+1=2) (耗时 {latency_ms}ms)"
+            return True, f"测试成功！[{protocol_name}{ua_tag}] 响应正常，JSON解析及计算均正确 (1+1=2) (耗时 {latency_ms}ms)"
         elif "2" in content:
-            return True, f"测试成功！模型连接正常 (文本回复: {content[:30]}) (耗时 {latency_ms}ms)"
+            return True, f"测试成功！[{protocol_name}{ua_tag}] 连接正常 (文本回复: {content[:30]}) (耗时 {latency_ms}ms)"
         else:
-            return True, f"连接成功，但回复未按预期返回 2 (回复: {content[:30]}) (耗时 {latency_ms}ms)"
+            return True, f"连接成功！[{protocol_name}{ua_tag}] 但回复未按预期返回 2 (回复: {content[:30]}) (耗时 {latency_ms}ms)"
 
     except requests.exceptions.Timeout:
         return False, "请求超时 (超过 12 秒无响应，请检查端点连通性或代理配置)"

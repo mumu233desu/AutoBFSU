@@ -21,7 +21,7 @@ class SettingsWindow(ctk.CTkToplevel):
         # Position in center of screen
         screen_width = self.winfo_screenwidth()
         screen_height = self.winfo_screenheight()
-        w, h = 700, 680
+        w, h = 700, 710
         x = (screen_width - w) // 2
         y = (screen_height - h) // 2
         self.geometry(f"{w}x{h}+{x}+{y}")
@@ -246,6 +246,101 @@ class SettingsWindow(ctk.CTkToplevel):
         self.ent_llm_model = ctk.CTkEntry(self.tab_ai, width=380, fg_color=COLOR_BG, border_color=COLOR_BORDER, text_color=COLOR_TEXT_LIGHT)
         self.ent_llm_model.pack(anchor="w", padx=20, pady=(0, 10))
         self.ent_llm_model.insert(0, Config.LLM_MODEL)
+
+        # LLM API Protocol Type
+        ctk.CTkLabel(self.tab_ai, text="接口协议类型 (API Protocol):", font=get_font(size=13, weight="bold")).pack(anchor="w", padx=20, pady=(5, 2))
+        self.api_type_options = [
+            "Chat Completions (/chat/completions)",
+            "Responses API (/responses)"
+        ]
+        self.api_type_map = {
+            "Chat Completions (/chat/completions)": "chat",
+            "Responses API (/responses)": "responses"
+        }
+        current_api_type = getattr(Config, "LLM_API_TYPE", "chat").lower()
+        initial_api_type_str = "Responses API (/responses)" if current_api_type == "responses" else "Chat Completions (/chat/completions)"
+        
+        self.opt_llm_api_type = ctk.CTkOptionMenu(
+            self.tab_ai,
+            values=self.api_type_options,
+            width=380,
+            fg_color=COLOR_CARD,
+            button_color=COLOR_BORDER,
+            button_hover_color=COLOR_ACCENT_HOVER,
+            dropdown_fg_color=COLOR_CARD,
+            dropdown_hover_color=COLOR_BORDER,
+            text_color=COLOR_TEXT_LIGHT,
+            dropdown_text_color=COLOR_TEXT_LIGHT,
+            font=get_font(size=12)
+        )
+        self.opt_llm_api_type.set(initial_api_type_str)
+        self.opt_llm_api_type.pack(anchor="w", padx=20, pady=(0, 10))
+
+        # LLM Client User-Agent
+        ctk.CTkLabel(self.tab_ai, text="客户端 User-Agent (UA 预设与防拦截伪装):", font=get_font(size=13, weight="bold")).pack(anchor="w", padx=20, pady=(5, 2))
+        self.ua_preset_options = [
+            "默认 (Default)",
+            "Cline (Cline/2.0.0)",
+            "Cursor (Cursor/0.42.0)",
+            "Claude Code (claude-code/0.1.0)",
+            "Codex (Codex/1.0.0)",
+            "OpenCode (OpenCode/1.0.0)",
+            "完全不带 UA (Omit User-Agent)",
+            "自定义 (Custom)"
+        ]
+        self.ua_preset_values = {
+            "默认 (Default)": "",
+            "Cline (Cline/2.0.0)": "Cline/2.0.0",
+            "Cursor (Cursor/0.42.0)": "Cursor/0.42.0",
+            "Claude Code (claude-code/0.1.0)": "claude-code/0.1.0",
+            "Codex (Codex/1.0.0)": "Codex/1.0.0",
+            "OpenCode (OpenCode/1.0.0)": "OpenCode/1.0.0",
+            "完全不带 UA (Omit User-Agent)": "__OMIT__"
+        }
+
+        current_ua = getattr(Config, "LLM_USER_AGENT", "").strip()
+        matched_preset = None
+        for k, v in self.ua_preset_values.items():
+            if current_ua == v:
+                matched_preset = k
+                break
+        if matched_preset is None and current_ua:
+            matched_preset = "自定义 (Custom)"
+        elif matched_preset is None:
+            matched_preset = "默认 (Default)"
+
+        self.opt_llm_ua = ctk.CTkOptionMenu(
+            self.tab_ai,
+            values=self.ua_preset_options,
+            width=380,
+            fg_color=COLOR_CARD,
+            button_color=COLOR_BORDER,
+            button_hover_color=COLOR_ACCENT_HOVER,
+            dropdown_fg_color=COLOR_CARD,
+            dropdown_hover_color=COLOR_BORDER,
+            text_color=COLOR_TEXT_LIGHT,
+            dropdown_text_color=COLOR_TEXT_LIGHT,
+            font=get_font(size=12),
+            command=self._on_ua_preset_changed
+        )
+        self.opt_llm_ua.set(matched_preset)
+        self.opt_llm_ua.pack(anchor="w", padx=20, pady=(0, 6))
+
+        # Custom UA entry
+        self.ent_custom_ua = ctk.CTkEntry(
+            self.tab_ai,
+            width=380,
+            placeholder_text="输入自定义 User-Agent 字符串...",
+            fg_color=COLOR_BG,
+            border_color=COLOR_BORDER,
+            text_color=COLOR_TEXT_LIGHT
+        )
+        self.ent_custom_ua.pack(anchor="w", padx=20, pady=(0, 10))
+        if current_ua and current_ua not in self.ua_preset_values.values():
+            self.ent_custom_ua.insert(0, current_ua)
+        elif current_ua in self.ua_preset_values.values() and current_ua != "__OMIT__":
+            self.ent_custom_ua.insert(0, current_ua)
+        self._update_custom_ua_visibility(matched_preset)
 
         # LLM Connectivity Test Action Frame
         self.test_llm_frame = ctk.CTkFrame(self.tab_ai, fg_color="transparent")
@@ -735,11 +830,45 @@ class SettingsWindow(ctk.CTkToplevel):
         url = getattr(self, "latest_release_url", f"https://github.com/{getattr(Config, 'GITHUB_REPO', 'mumu233desu/AutoBFSU')}/releases")
         webbrowser.open(url)
 
+    def _on_ua_preset_changed(self, choice: str):
+        val = self.ua_preset_values.get(choice)
+        if val is not None and val != "__OMIT__":
+            self.ent_custom_ua.delete(0, "end")
+            if val:
+                self.ent_custom_ua.insert(0, val)
+        elif val == "__OMIT__":
+            self.ent_custom_ua.delete(0, "end")
+        self._update_custom_ua_visibility(choice)
+
+    def _update_custom_ua_visibility(self, choice: str):
+        if choice == "自定义 (Custom)":
+            self.ent_custom_ua.configure(state="normal", text_color=COLOR_TEXT_LIGHT)
+        elif choice == "完全不带 UA (Omit User-Agent)":
+            self.ent_custom_ua.configure(state="disabled")
+        else:
+            self.ent_custom_ua.configure(state="normal", text_color=COLOR_TEXT_SECONDARY)
+
+    def _get_selected_api_type(self) -> str:
+        choice = self.opt_llm_api_type.get()
+        return self.api_type_map.get(choice, "chat")
+
+    def _get_selected_user_agent(self) -> str:
+        preset_choice = self.opt_llm_ua.get()
+        if preset_choice == "自定义 (Custom)":
+            return self.ent_custom_ua.get().strip()
+        elif preset_choice == "完全不带 UA (Omit User-Agent)":
+            return "__OMIT__"
+        elif preset_choice in self.ua_preset_values:
+            return self.ua_preset_values[preset_choice]
+        return self.ent_custom_ua.get().strip()
+
     def _on_test_llm(self):
         """Execute non-blocking LLM connectivity test using the currently input parameters."""
         api_key = self.ent_llm_key.get().strip()
         base_url = self.ent_llm_base.get().strip()
         model = self.ent_llm_model.get().strip()
+        api_type = self._get_selected_api_type()
+        user_agent = self._get_selected_user_agent()
 
         if not api_key:
             self.lbl_test_result.configure(text="⚠️ 请先输入 LLM API Key！", text_color="#FF9F0A")
@@ -756,7 +885,7 @@ class SettingsWindow(ctk.CTkToplevel):
 
         def _worker():
             from ..llm.summarizer import test_llm_connection
-            ok, msg = test_llm_connection(api_key, base_url, model)
+            ok, msg = test_llm_connection(api_key, base_url, model, api_type=api_type, user_agent=user_agent)
 
             def _update_ui():
                 try:
@@ -816,6 +945,8 @@ class SettingsWindow(ctk.CTkToplevel):
         llm_key = self.ent_llm_key.get().strip()
         llm_base = self.ent_llm_base.get().strip()
         llm_model = self.ent_llm_model.get().strip()
+        api_type_val = self._get_selected_api_type()
+        user_agent_val = self._get_selected_user_agent()
         keywords = self.ent_keywords.get().strip()
         
         # Validate critical items
@@ -871,6 +1002,8 @@ class SettingsWindow(ctk.CTkToplevel):
             f"LLM_API_KEY={enc_llm_key}",
             f"LLM_BASE_URL={llm_base}",
             f"LLM_MODEL={llm_model}",
+            f"LLM_API_TYPE={api_type_val}",
+            f"LLM_USER_AGENT={user_agent_val}",
             f"NOTIFICATION_KEYWORDS={keywords}",
             "",
             "# 4. 功能模块推送开关",
@@ -931,6 +1064,8 @@ class SettingsWindow(ctk.CTkToplevel):
             Config.LLM_API_KEY = llm_key
             Config.LLM_BASE_URL = llm_base
             Config.LLM_MODEL = llm_model
+            Config.LLM_API_TYPE = api_type_val
+            Config.LLM_USER_AGENT = user_agent_val
             Config.KEYWORDS_RAW = keywords
             Config.KEYWORDS = [k.strip() for k in keywords.split(",") if k.strip()]
             Config.SIS_SIGNIN_TIMES_RAW = sis_times

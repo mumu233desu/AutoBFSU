@@ -35,6 +35,8 @@ class Config:
     LLM_API_KEY = decrypt_password(LLM_API_KEY_RAW)
     LLM_BASE_URL = os.getenv("LLM_BASE_URL", "https://api.deepseek.com/v1").strip()
     LLM_MODEL = os.getenv("LLM_MODEL", "deepseek-chat").strip()
+    LLM_API_TYPE = os.getenv("LLM_API_TYPE", "chat").strip().lower()
+    LLM_USER_AGENT = os.getenv("LLM_USER_AGENT", "").strip()
 
     # 3. Notification Keywords
     KEYWORDS_RAW = os.getenv("NOTIFICATION_KEYWORDS", "选课,签到,考试,放假,学分,讲座,实训,成绩")
