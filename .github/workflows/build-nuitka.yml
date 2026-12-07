@@ -114,16 +114,48 @@ jobs:
           path: ${{ matrix.artifact_name }}.${{ matrix.archive_ext }}
           retention-days: 14
 
+  release:
+    name: Sign Manifest & Publish GitHub Release
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Download All Built Artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: release_assets
+          merge-multiple: true
+
+      - name: Generate & Sign release-manifest.json
+        env:
+          RELEASE_SIGNING_KEY: ${{ secrets.RELEASE_SIGNING_KEY }}
+        run: |
+          python scripts/sign_release.py build \
+            --version "${{ github.ref_name }}" \
+            --repo "${{ github.repository }}" \
+            --notes "AutoBFSU Standalone ${{ github.ref_name }} 自动构建版本。" \
+            --out-dir release_assets \
+            release_assets/*
+
       - name: Create Release
-        if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
-          files: ${{ matrix.artifact_name }}.${{ matrix.archive_ext }}
+          files: release_assets/*
           draft: false
           prerelease: false
           body: |
-            ## AutoBFSU Standalone v${{ github.ref_name }}
+            ## AutoBFSU Standalone ${{ github.ref_name }}
             
-            这是北外智能助手 (AutoBFSU) 的原生 Standalone 编译版本。
+            这是北外智能助手 (AutoBFSU) 的原生 Standalone 编译版本（已附带 `release-manifest.json` 与 Ed25519 校验签名，支持客户端一键安全自动更新）。
             
             **⚠️ 注意：此版本通过 GitHub Actions 跨平台矩阵自动编译。目前仅对 Windows 版本进行了深入测试，macOS 和 Linux 版本可能在托盘渲染 (pystray) 等平台特性上存在不稳定因素，请相关系统的用户自行测试与 Debug。**
