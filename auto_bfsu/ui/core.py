@@ -1,8 +1,17 @@
 import queue
+import customtkinter as ctk
 
 # ====================================================================
 # AutoBFSU UI Core - Main Thread Queue Coordinator
 # ====================================================================
+
+# Patch CustomTkinter 5.x bug: CTkToplevel.block_update_dimensions_event()
+# mistakenly sets _block_update_dimensions_event = False instead of True,
+# which corrupts logical window dimensions during Windows DPI scaling changes.
+def _fixed_block_update_dimensions_event(self):
+    self._block_update_dimensions_event = True
+
+ctk.CTkToplevel.block_update_dimensions_event = _fixed_block_update_dimensions_event
 
 gui_queue = queue.Queue()
 _root = None
