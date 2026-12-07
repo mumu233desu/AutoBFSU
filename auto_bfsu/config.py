@@ -80,6 +80,11 @@ class Config:
     APP_VERSION = "1.0.0"
     GITHUB_REPO = "mumu233desu/AutoBFSU"
     UPDATE_CHECK_INTERVAL = os.getenv("UPDATE_CHECK_INTERVAL", "weekly").strip().lower()
+    # Ed25519 base64 public key for verifying release-manifest.json.sig (generate via scripts/sign_release.py keygen)
+    UPDATE_PUBLIC_KEY = "sNewvlhr3iA43ssWJB82uHbDoOS0OhSlj8bqnyjQQxM="
+    ENABLE_GITHUB_PROXY = os.getenv("ENABLE_GITHUB_PROXY", "True").strip().lower() == "true"
+    GITHUB_PROXY_URL = os.getenv("GITHUB_PROXY_URL", "").strip()
+    UPDATE_FAILURE_ALERT_THRESHOLD = 3
 
     # 10. Network Proxy & Granular Module Routing Settings
     PROXY_MODE = os.getenv("PROXY_MODE", "smart").strip().lower()

@@ -349,9 +349,26 @@ class BFSUAutomationDaemon:
                     summary=f"最新版本: {latest_ver}\n更新简述: {preview}",
                     category="版本更新",
                     relevance=90,
-                    relevance_summary="推荐前往 GitHub Release 页面下载更新以获得最佳体验与最新功能。",
+                    relevance_summary="可在托盘「参数设置 → 关于与更新」中点击「一键自动更新」，或点击下方前往 Release 页面下载。",
                     source="软件更新",
-                    notice_id=f"update_{latest_ver}"
+                    notice_id=f"update_{latest_ver}",
+                    is_llm=False
+                )
+            elif res.get("should_alert_failure"):
+                failures = res.get("consecutive_failures", 3)
+                print(f"[Daemon - Update] Consecutive update check failures reached {failures}. Alerting user.")
+                show_notification(
+                    title="⚠️ 无法连接到 GitHub 检查软件更新",
+                    publisher="软件更新",
+                    date_str=datetime.datetime.now().strftime("%Y-%m-%d"),
+                    url=res.get("html_url", ""),
+                    summary=f"系统已连续 {failures} 次无法通过 GitHub 官方及内置镜像代理检查更新，可能因网络受限或镜像暂时不可用。",
+                    category="更新异常",
+                    relevance=90,
+                    relevance_summary="请检查网络环境，或打开托盘「参数设置 → 网络代理 / 关于与更新」配置本地代理或自定义 GitHub 镜像。",
+                    source="软件更新",
+                    notice_id=f"update_fail_{datetime.datetime.now().strftime('%Y%m%d')}_{failures}",
+                    is_llm=False
                 )
             else:
                 print(f"[Daemon - Update] Update check completed: {res.get('message')}")

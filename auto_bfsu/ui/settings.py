@@ -641,23 +641,56 @@ class SettingsWindow(ctk.CTkToplevel):
             dropdown_hover_color=COLOR_BORDER,
             font=get_font(size=12)
         )
-        self.opt_update_interval.pack(anchor="w", padx=20, pady=(0, 15))
+        self.opt_update_interval.pack(anchor="w", padx=20, pady=(0, 10))
         self.opt_update_interval.set(initial_option)
+
+        # 2.5 GitHub Mirror Proxy Fallback Settings (for campus network without VPN)
+        self.chk_github_proxy = ctk.CTkCheckBox(
+            self.tab_about,
+            text="启用 GitHub 镜像加速回退 (直连失败时自动尝试内置多镜像池 + 签名校验)",
+            font=get_font(size=12, weight="bold"),
+            fg_color=COLOR_ACCENT,
+            hover_color=COLOR_ACCENT_HOVER,
+            text_color=COLOR_TEXT_LIGHT,
+            border_color=COLOR_BORDER
+        )
+        self.chk_github_proxy.pack(anchor="w", padx=20, pady=(2, 6))
+        if getattr(Config, "ENABLE_GITHUB_PROXY", True):
+            self.chk_github_proxy.select()
+
+        gh_proxy_row = ctk.CTkFrame(self.tab_about, fg_color="transparent")
+        gh_proxy_row.pack(fill="x", padx=20, pady=(0, 12))
+        ctk.CTkLabel(
+            gh_proxy_row,
+            text="自定义 GitHub 镜像前缀 (选填):",
+            font=get_font(size=12),
+            text_color=COLOR_TEXT_SECONDARY
+        ).pack(side="left")
+        self.ent_github_proxy = ctk.CTkEntry(
+            gh_proxy_row,
+            width=300,
+            placeholder_text="留空使用内置多镜像池，如 https://gh-proxy.com/",
+            fg_color=COLOR_BG,
+            border_color=COLOR_BORDER,
+            text_color=COLOR_TEXT_LIGHT
+        )
+        self.ent_github_proxy.pack(side="left", padx=(8, 0))
+        self.ent_github_proxy.insert(0, getattr(Config, "GITHUB_PROXY_URL", ""))
 
         # 3. Manual Check Action Frame
         ctk.CTkLabel(
             self.tab_about,
-            text="手动检查与版本状态:",
+            text="手动检查与一键更新:",
             font=get_font(size=13, weight="bold")
-        ).pack(anchor="w", padx=20, pady=(5, 4))
+        ).pack(anchor="w", padx=20, pady=(2, 4))
 
         update_action_frame = ctk.CTkFrame(self.tab_about, fg_color="transparent")
-        update_action_frame.pack(fill="x", padx=20, pady=(0, 10))
+        update_action_frame.pack(fill="x", padx=20, pady=(0, 8))
 
         self.btn_check_update = ctk.CTkButton(
             update_action_frame,
             text="🔄 立即检查更新",
-            width=140,
+            width=130,
             height=34,
             font=get_font(size=12, weight="bold"),
             fg_color=COLOR_ACCENT,
@@ -667,18 +700,43 @@ class SettingsWindow(ctk.CTkToplevel):
         )
         self.btn_check_update.pack(side="left")
 
-        self.btn_download_update = ctk.CTkButton(
+        self.btn_auto_update = ctk.CTkButton(
             update_action_frame,
-            text="🌐 前往下载新版本",
-            width=140,
+            text="⬇️ 一键自动更新",
+            width=135,
             height=34,
             font=get_font(size=12, weight="bold"),
             fg_color="#34C759",
             hover_color="#28CD41",
             text_color="#FFFFFF",
+            command=self._on_auto_update
+        )
+        # Hidden initially until an update is found
+
+        self.btn_download_update = ctk.CTkButton(
+            update_action_frame,
+            text="🌐 前往 Release 页面",
+            width=140,
+            height=34,
+            font=get_font(size=12, weight="bold"),
+            fg_color=COLOR_CARD,
+            hover_color=COLOR_BORDER,
+            border_width=1,
+            border_color=COLOR_BORDER,
+            text_color=COLOR_TEXT_LIGHT,
             command=self._on_open_release_url
         )
         # Hidden initially until an update is found
+
+        self.update_progress_bar = ctk.CTkProgressBar(
+            self.tab_about,
+            width=480,
+            height=8,
+            progress_color="#34C759",
+            fg_color=COLOR_CARD
+        )
+        self.update_progress_bar.set(0)
+        # Hidden initially until one-click update starts
 
         self.lbl_update_status = ctk.CTkLabel(
             self.tab_about,
@@ -686,12 +744,13 @@ class SettingsWindow(ctk.CTkToplevel):
             font=get_font(size=12),
             text_color=COLOR_TEXT_SECONDARY,
             justify="left",
-            wraplength=480,
+            wraplength=500,
             anchor="w"
         )
-        self.lbl_update_status.pack(anchor="w", padx=20, pady=(5, 10))
+        self.lbl_update_status.pack(anchor="w", padx=20, pady=(4, 10))
 
         self.latest_release_url = f"https://github.com/{getattr(Config, 'GITHUB_REPO', 'mumu233desu/AutoBFSU')}/releases"
+        self.latest_update_info = None
         
         # (Bottom bar moved to top for fixed layout)
 
@@ -774,12 +833,18 @@ class SettingsWindow(ctk.CTkToplevel):
 
     def _on_check_update(self):
         """Execute non-blocking software update check."""
+        # Apply current UI GitHub proxy preferences in memory for this check
+        Config.ENABLE_GITHUB_PROXY = self.chk_github_proxy.get() == 1
+        Config.GITHUB_PROXY_URL = self.ent_github_proxy.get().strip()
+
         self.btn_check_update.configure(state="disabled", text="⏳ 正在检查...")
         self.lbl_update_status.configure(
-            text="正在向 GitHub 查询最新发布版本，请稍候...",
+            text="正在向 GitHub 及镜像源查询最新发布版本，请稍候...",
             text_color=COLOR_TEXT_SECONDARY
         )
+        self.btn_auto_update.pack_forget()
         self.btn_download_update.pack_forget()
+        self.update_progress_bar.pack_forget()
 
         def _worker():
             from ..utils.updater import check_github_update
@@ -793,22 +858,29 @@ class SettingsWindow(ctk.CTkToplevel):
                     self.btn_check_update.configure(state="normal", text="🔄 立即检查更新")
                     if ok:
                         if res.get("has_update"):
+                            self.latest_update_info = res
                             tag = res.get("tag_name") or res.get("latest_version")
                             self.latest_release_url = res.get("html_url") or f"https://github.com/{getattr(Config, 'GITHUB_REPO', 'mumu233desu/AutoBFSU')}/releases"
                             body = res.get("body", "").strip()
                             body_preview = f"\n更新日志：{body[:120]}..." if body else ""
+                            sig_tag = " [已通过 Ed25519 签名验证]" if res.get("signature_verified") else ""
+                            src_tag = f" • 来源: {res.get('source_label')}" if res.get("source_label") else ""
                             self.lbl_update_status.configure(
-                                text=f"✨ 发现新版本：{tag} (当前版本：v{getattr(Config, 'APP_VERSION', '1.0.0')}){body_preview}",
+                                text=f"✨ 发现新版本：{tag} (当前：v{getattr(Config, 'APP_VERSION', '1.0.0')}){sig_tag}{src_tag}{body_preview}",
                                 text_color="#34C759"
                             )
+                            if res.get("asset_url"):
+                                self.btn_auto_update.pack(side="left", padx=(10, 0))
                             self.btn_download_update.pack(side="left", padx=(10, 0))
                         else:
+                            self.latest_update_info = None
                             msg = res.get("message", "当前已是最新版本")
                             self.lbl_update_status.configure(
                                 text=f"✅ {msg} (当前版本：v{getattr(Config, 'APP_VERSION', '1.0.0')})",
                                 text_color="#34C759"
                             )
                     else:
+                        self.latest_update_info = None
                         msg = res.get("message", "检查更新失败")
                         self.lbl_update_status.configure(
                             text=f"❌ {msg}",
@@ -819,6 +891,76 @@ class SettingsWindow(ctk.CTkToplevel):
 
             try:
                 self.after(0, _update_ui)
+            except Exception:
+                pass
+
+        threading.Thread(target=_worker, daemon=True).start()
+
+    def _on_auto_update(self):
+        """Download, verify, and apply the latest AutoBFSU update with one click."""
+        if not getattr(self, "latest_update_info", None):
+            return
+
+        Config.ENABLE_GITHUB_PROXY = self.chk_github_proxy.get() == 1
+        Config.GITHUB_PROXY_URL = self.ent_github_proxy.get().strip()
+
+        self.btn_check_update.configure(state="disabled")
+        self.btn_auto_update.configure(state="disabled", text="⏳ 正在更新...")
+        self.btn_download_update.configure(state="disabled")
+        self.update_progress_bar.set(0.02)
+        self.update_progress_bar.pack(anchor="w", padx=20, pady=(0, 6), before=self.lbl_update_status)
+        self.lbl_update_status.configure(text="正在准备下载更新包...", text_color=COLOR_TEXT_LIGHT)
+
+        def _on_progress(frac: float, msg: str):
+            def _apply():
+                try:
+                    if not self.winfo_exists():
+                        return
+                    self.update_progress_bar.set(frac)
+                    self.lbl_update_status.configure(text=msg, text_color=COLOR_TEXT_LIGHT)
+                except Exception:
+                    pass
+            try:
+                self.after(0, _apply)
+            except Exception:
+                pass
+
+        def _worker():
+            from ..utils.updater import download_and_apply_update
+            ok, msg = download_and_apply_update(self.latest_update_info, progress_callback=_on_progress)
+
+            def _finish():
+                try:
+                    if not self.winfo_exists():
+                        return
+                    if ok:
+                        self.update_progress_bar.set(1.0)
+                        self.lbl_update_status.configure(text=f"✅ {msg}", text_color="#34C759")
+                        self._show_msgbox("即将重启升级", f"{msg}\n\n您的配置文件 (.env) 与历史通知缓存将被完整保留。", is_error=False)
+                        # Gracefully stop tray and exit so the updater script can overwrite AutoBFSU.exe
+                        try:
+                            from .tray import stop_tray
+                            stop_tray()
+                        except Exception:
+                            pass
+                        root = get_root_coordinator()
+                        if root:
+                            try:
+                                root.quit()
+                            except Exception:
+                                pass
+                        os._exit(0)
+                    else:
+                        self.btn_check_update.configure(state="normal")
+                        self.btn_auto_update.configure(state="normal", text="⬇️ 一键自动更新")
+                        self.btn_download_update.configure(state="normal")
+                        self.update_progress_bar.pack_forget()
+                        self.lbl_update_status.configure(text=f"❌ {msg}", text_color="#FF453A")
+                except Exception:
+                    pass
+
+            try:
+                self.after(0, _finish)
             except Exception:
                 pass
 
@@ -925,6 +1067,8 @@ class SettingsWindow(ctk.CTkToplevel):
             "从不": "never"
         }
         update_interval_val = interval_reverse_map.get(self.opt_update_interval.get(), "weekly")
+        enable_github_proxy_val = self.chk_github_proxy.get() == 1
+        github_proxy_url_val = self.ent_github_proxy.get().strip()
 
         proxy_mode_map = {
             "智能分流 (推荐: 校内直连，AI与更新走代理)": "smart",
@@ -1014,8 +1158,10 @@ class SettingsWindow(ctk.CTkToplevel):
             "# 5. 全屏程序/游戏免打扰开关",
             f"ENABLE_FULLSCREEN_CHECK={'True' if enable_fullscreen else 'False'}",
             "",
-            "# 6. 软件自动检查更新周期 (weekly / daily / startup / never)",
+            "# 6. 软件自动检查更新周期 (weekly / daily / startup / never) 与 GitHub 镜像加速",
             f"UPDATE_CHECK_INTERVAL={update_interval_val}",
+            f"ENABLE_GITHUB_PROXY={'True' if enable_github_proxy_val else 'False'}",
+            f"GITHUB_PROXY_URL={github_proxy_url_val}",
             "",
             "# 7. 网络代理与模块分流策略 (smart / direct / system / custom)",
             f"PROXY_MODE={proxy_mode_val}",
@@ -1077,6 +1223,8 @@ class SettingsWindow(ctk.CTkToplevel):
             Config.ENABLE_SIS_CHECK = enable_sis if getattr(Config, 'DEVELOPER_MODE', False) else False
             Config.ENABLE_FULLSCREEN_CHECK = enable_fullscreen
             Config.UPDATE_CHECK_INTERVAL = update_interval_val
+            Config.ENABLE_GITHUB_PROXY = enable_github_proxy_val
+            Config.GITHUB_PROXY_URL = github_proxy_url_val
             Config.PROXY_MODE = proxy_mode_val
             Config.CUSTOM_PROXY_URL = custom_proxy_val
             Config.PROXY_CAMPUS = proxy_campus_val
