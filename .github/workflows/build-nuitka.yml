@@ -69,6 +69,7 @@ jobs:
         run: |
           uv run nuitka \
             --standalone \
+            --assume-yes-for-downloads \
             --enable-plugin=tk-inter \
             --include-package-data=customtkinter \
             --include-data-files=auto_bfsu/auth/des.js=auto_bfsu/auth/des.js \
@@ -89,6 +90,17 @@ jobs:
             --noinclude-custom-mode=IPython:error \
             ${{ matrix.nuitka_os_args }} \
             main.py
+
+      - name: Verify Built Executable
+        shell: bash
+        run: |
+          if [ "${{ runner.os }}" == "Windows" ]; then
+            test -s "dist/main.dist/AutoBFSU.exe" || { echo "ERROR: dist/main.dist/AutoBFSU.exe missing or empty!"; ls -la dist dist/main.dist || true; exit 1; }
+          elif [ "${{ runner.os }}" == "macOS" ]; then
+            test -d "dist/main.app/Contents/MacOS" || { echo "ERROR: dist/main.app missing!"; ls -la dist || true; exit 1; }
+          else
+            test -s "dist/main.dist/main.bin" || { echo "ERROR: dist/main.dist/main.bin missing or empty!"; ls -la dist dist/main.dist || true; exit 1; }
+          fi
 
       - name: Copy .env template
         shell: bash
